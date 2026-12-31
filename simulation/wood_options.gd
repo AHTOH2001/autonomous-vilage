@@ -3,6 +3,7 @@ extends RefCounted
 ## What a villager could do about wood and buildings.
 
 const LOG_RESERVE: int = 8
+const SALVAGE_DISTANCE: float = 45.0
 
 
 static func add_to(
@@ -13,6 +14,7 @@ static func add_to(
 	_consider_repairing(sim, villager, options)
 	_consider_supplying(sim, villager, options)
 	_consider_storing(sim, villager, options)
+	_consider_salvaging(sim, villager, options)
 
 
 static func _consider_felling(
@@ -51,6 +53,33 @@ static func _consider_planting(
 	option.trade = Villager.Job.WOODCUTTER
 	option.target_cell = stump.cell
 	option.claims.append(stump)
+	options.append(option)
+
+
+static func _consider_salvaging(
+		sim: Simulation, villager: Villager, options: Array[VillagerTask]) -> void:
+	var nearest: Building = null
+	var nearest_distance: float = SALVAGE_DISTANCE
+	for building: Building in sim.buildings:
+		if not building.is_ruin or not building.is_former:
+			continue
+		if building.materials.is_empty() or not building.repair.is_free():
+			continue
+		var distance: float = Vector2(villager.cell).distance_to(Vector2(building.origin))
+		if distance < nearest_distance:
+			nearest_distance = distance
+			nearest = building
+	if nearest == null:
+		return
+	var option: VillagerTask = VillagerTask.new(
+			VillagerTask.Kind.SALVAGE,
+			(0.95 - VillagerMind.get_travel_cost(villager.cell, nearest.origin))
+					* VillagerMind.get_will(sim, villager, Villager.Job.BUILDER),
+			"Search the ruins", "Those who lived here before left wood and stone behind.")
+	option.trade = Villager.Job.BUILDER
+	option.building = nearest
+	option.target_cell = nearest.origin
+	option.claims.append(nearest.repair)
 	options.append(option)
 
 

@@ -21,6 +21,8 @@ var condition: float = 1.0
 ## How fast this particular building wears compared with the average.
 var wear_rate: float = 1.0
 var is_ruin: bool = false
+## Left behind by a village that died. Later villages take such ruins apart.
+var is_former: bool = false
 ## Claimed while a builder is on the way to repair it.
 var repair: Claimable = Claimable.new()
 ## Claimed while someone works inside.
@@ -113,7 +115,8 @@ func mend() -> void:
 
 
 ## Everything above the foundation is lost. Returns what is lost with it.
-func collapse() -> Array[Item]:
+## With a share, that part of what falls down can still be salvaged.
+func collapse(salvageable: float = 0.0) -> Array[Item]:
 	var kept: Array[Item] = []
 	var lost: Array[Item] = []
 	var room: Dictionary[Item.Kind, int] = {}
@@ -125,6 +128,8 @@ func collapse() -> Array[Item]:
 			kept.append(item)
 		else:
 			lost.append(item)
+	for index: int in floori(lost.size() * salvageable):
+		kept.append(lost.pop_back())
 	materials = kept
 	is_ruin = true
 	stage = 1
@@ -135,4 +140,11 @@ func collapse() -> Array[Item]:
 ## Clears the rubble so that builders can start again on the old foundation.
 func start_rebuilding() -> void:
 	is_ruin = false
+	is_former = false
 	condition = 1.0
+
+
+## Puts a ruin back into use at once. Only settlers with a wagon full of timber can.
+func restore() -> void:
+	start_rebuilding()
+	stage = definition.get_stage_count()

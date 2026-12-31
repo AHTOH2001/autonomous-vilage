@@ -109,7 +109,10 @@ static func get_cell(point: Vector2) -> Vector2i:
 func find_at(point: Vector2) -> RefCounted:
 	var nearest: Villager = null
 	var nearest_distance: float = CELL_SIZE * 0.7
-	for villager: Villager in _sim.villagers:
+	var people: Array[Villager] = _sim.villagers.duplicate()
+	if _sim.newcomers.band != null:
+		people.append_array(_sim.newcomers.band.members)
+	for villager: Villager in people:
 		var distance: float = _get_villager_point(villager).distance_to(point)
 		if distance < nearest_distance:
 			nearest_distance = distance
@@ -171,6 +174,10 @@ func _draw() -> void:
 	_draw_selection()
 	for villager: Villager in _sim.villagers:
 		_draw_villager(villager)
+	if _sim.newcomers.band != null:
+		for traveller: Villager in _sim.newcomers.band.members:
+			_draw_bundle(traveller)
+			_draw_villager(traveller)
 	for wolf: Wolf in _sim.dangers.wolves.pack:
 		_draw_wolf(wolf)
 	for flame: Flame in _sim.dangers.fire.flames.values():
@@ -572,6 +579,13 @@ func _draw_rubble(rect: Rect2, seed_number: int) -> void:
 		var beam: Vector2 = Vector2.from_angle(float(hash(seed_number + index) % 628) / 100.0) * 7.0
 		var middle: Vector2 = rect.position + rect.size * spot
 		draw_line(middle - beam, middle + beam, WOOD.darkened(0.25), 3.0)
+
+
+## Travellers carry their belongings on their back.
+func _draw_bundle(traveller: Villager) -> void:
+	var point: Vector2 = _get_villager_point(traveller) - Vector2(6, 1)
+	draw_circle(point, 5.0, EARTH)
+	draw_circle(point - Vector2(1, 1), 3.0, CUT_WOOD)
 
 
 func _draw_villager(villager: Villager) -> void:

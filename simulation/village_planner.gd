@@ -27,7 +27,7 @@ static func update(sim: Simulation) -> void:
 	if sim.tick < sim.next_council_tick:
 		return
 	sim.council = VillageCouncil.weigh_up(sim)
-	var choice: VillageCouncil.Choice = sim.council[0]
+	var choice: VillageChoice = sim.council[0]
 	sim.village_goal = choice.label
 	sim.village_reason = choice.reason
 	if choice.definition == null and sim.is_food_critical():
@@ -45,7 +45,8 @@ static func update(sim: Simulation) -> void:
 static func _start_building(sim: Simulation, definition: BuildingDefinition) -> bool:
 	var name: String = definition.display_name.to_lower()
 	for building: Building in sim.buildings:
-		if building.is_ruin and building.definition == definition:
+		if (building.is_ruin and building.definition == definition
+				and Vector2(building.origin).distance_to(Vector2(sim.storehouse.origin)) <= FIELD_RADIUS):
 			building.start_rebuilding()
 			sim.log_event("The village rebuilds a fallen %s." % name)
 			return true

@@ -69,9 +69,9 @@ static func _describe_villager_belief(villager: Villager) -> Array[String]:
 
 
 static func _describe_village(sim: Simulation) -> String:
-	var lines: Array[String] = ["[b]The village[/b]"]
+	var lines: Array[String] = ["[b]%s[/b]" % sim.get_village_name()]
 	if sim.is_abandoned():
-		lines.append("Empty since year %d" % sim.graves.back().year)
+		lines.append("Empty since year %d\n\nThe buildings fall apart and the forest comes back. Sooner or later travellers will find this place." % sim.chapters.back().end_year)
 	else:
 		lines.append(_describe_trades(sim))
 		lines.append(_describe_character(sim))
@@ -79,7 +79,7 @@ static func _describe_village(sim: Simulation) -> String:
 	lines.append("[b]Why[/b]\n%s" % sim.village_reason)
 	if sim.council.size() > 1 and not sim.is_abandoned():
 		lines.append("\n[b]What they weighed up[/b]")
-		for choice: VillageCouncil.Choice in sim.council.slice(0, OPTIONS_SHOWN):
+		for choice: VillageChoice in sim.council.slice(0, OPTIONS_SHOWN):
 			lines.append("%d  %s" % [roundi(choice.score * 100.0), choice.label])
 	lines.append("\n%d born, %d buried" % [sim.births, sim.graves.size()])
 	if sim.followed_parent + sim.chose_own_way > 0:
@@ -115,6 +115,8 @@ static func _describe_character(sim: Simulation) -> String:
 
 
 static func _describe_villager(sim: Simulation, villager: Villager) -> String:
+	if sim.newcomers.band != null and sim.newcomers.band.members.has(villager):
+		return _describe_traveller(sim, villager)
 	if not sim.villagers.has(villager):
 		return "[b]%s[/b]\nDied" % villager.name
 	var lines: Array[String] = [
@@ -173,6 +175,14 @@ static func _describe_working_life(villager: Villager) -> Array[String]:
 		lines.append("Works at the %s" % villager.workplace.definition.display_name.to_lower())
 	lines.append("Has a good tool" if villager.tool_life > 0.0 else "Has no good tool")
 	return lines
+
+
+static func _describe_traveller(sim: Simulation, villager: Villager) -> String:
+	return "[b]%s[/b], %d\nTraveller, %s by trade\n\n%s\n\nThe village decides for itself whether strangers may stay. A small village or a full store helps them." % [
+		villager.name, villager.get_age(sim.tick), villager.get_job_name().to_lower(),
+		sim.newcomers.band.reason] if villager.job != Villager.Job.CHILD else (
+			"[b]%s[/b], %d\nA child who travels with their parents\n\n%s" % [
+				villager.name, villager.get_age(sim.tick), sim.newcomers.band.reason])
 
 
 static func _describe_hunger(villager: Villager) -> String:
@@ -238,7 +248,9 @@ static func _describe_building(sim: Simulation, building: Building) -> String:
 				sim.count_placed(kind, Item.Place.STORED), Item.KIND_NAMES[kind]])
 		return "\n".join(lines)
 	if building.is_ruin:
-		lines.append("In ruins. The village can rebuild it on the old foundation.")
+		lines.append("In ruins. %d logs and stones can still be used." % building.materials.size())
+		if building.is_former:
+			lines.append("Those who live here now take it apart, or build it up again.")
 		return "\n".join(lines)
 	if building.is_complete():
 		lines.append("Condition %d%%" % roundi(building.condition * 100.0))

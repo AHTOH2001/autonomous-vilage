@@ -43,6 +43,31 @@ func block(rect: Rect2i) -> void:
 	_routes.fill_solid_region(rect)
 
 
+func unblock(rect: Rect2i) -> void:
+	_routes.fill_solid_region(rect, false)
+
+
+## Plain data for a saved game.
+func to_data() -> Dictionary:
+	var solid: PackedByteArray = PackedByteArray()
+	solid.resize(size.x * size.y)
+	for index: int in solid.size():
+		solid[index] = 1 if _routes.is_point_solid(Vector2i(index % size.x, index / size.x)) else 0
+	return {"size": size, "water": _water, "reachable": _reachable, "solid": solid}
+
+
+func from_data(data: Dictionary) -> void:
+	size = data["size"]
+	_water = data["water"]
+	_reachable = data["reachable"]
+	_routes.region = Rect2i(Vector2i.ZERO, size)
+	_routes.update()
+	var solid: PackedByteArray = data["solid"]
+	for index: int in solid.size():
+		if solid[index] == 1:
+			_routes.set_point_solid(Vector2i(index % size.x, index / size.x))
+
+
 ## Cells to walk through, without the starting cell. Empty if there is no way.
 func find_path(from: Vector2i, to: Vector2i) -> Array[Vector2i]:
 	var cells: Array[Vector2i] = _routes.get_id_path(from, to)

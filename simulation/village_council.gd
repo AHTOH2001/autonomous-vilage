@@ -18,29 +18,15 @@ const HUNGRY_FACTOR: float = 0.35
 const ADULTS_FOR_CRAFTS: int = 6
 
 
-## One thing the village could do, with the reason and the final score.
-class Choice extends RefCounted:
-	var definition: BuildingDefinition
-	var label: String
-	var reason: String
-	var score: float
-
-	func _init(what: BuildingDefinition, why: String, how_much: float) -> void:
-		definition = what
-		label = "Build a %s" % what.display_name.to_lower() if what != null else "Save up"
-		reason = why
-		score = how_much
-
-
 ## Returns all choices, best first. A choice without a definition means building nothing.
-static func weigh_up(sim: Simulation) -> Array[Choice]:
+static func weigh_up(sim: Simulation) -> Array[VillageChoice]:
 	var character: VillageCharacter = sim.character
 	var prudence: float = character.values[VillageCharacter.Value.PRUDENCE]
 	var industry: float = character.values[VillageCharacter.Value.INDUSTRY]
 	var comfort: float = character.values[VillageCharacter.Value.COMFORT]
 	var adults: int = sim.get_adults().size()
-	var choices: Array[Choice] = [
-		Choice.new(null, "Nothing seems worth the wood and the work.", WORTH_BUILDING)
+	var choices: Array[VillageChoice] = [
+		VillageChoice.new(null, "Nothing seems worth the wood and the work.", WORTH_BUILDING)
 	]
 
 	var homeless: int = 0
@@ -62,15 +48,15 @@ static func weigh_up(sim: Simulation) -> Array[Choice]:
 			add_choice(sim, choices, GRANARY, "%d meals spoiled last year." % sim.spoiled_last_year,
 					(0.35 + 0.5 * spoiled_share) * prudence, true)
 	Faith.add_shrine_to_council(sim, choices)
-	choices.sort_custom(func(a: Choice, b: Choice) -> bool: return a.score > b.score)
+	choices.sort_custom(func(a: VillageChoice, b: VillageChoice) -> bool: return a.score > b.score)
 	return choices
 
 
 ## Adds a choice with its score, slightly misjudged.
 static func add_choice(
-		sim: Simulation, choices: Array[Choice], definition: BuildingDefinition,
+		sim: Simulation, choices: Array[VillageChoice], definition: BuildingDefinition,
 		reason: String, score: float, is_vital: bool = false) -> void:
 	if sim.is_food_critical() and not is_vital:
 		score *= HUNGRY_FACTOR
 	score += sim.rng.randf_range(-MISJUDGEMENT, MISJUDGEMENT)
-	choices.append(Choice.new(definition, reason, maxf(score, 0.0)))
+	choices.append(VillageChoice.new(definition, reason, maxf(score, 0.0)))

@@ -13,7 +13,7 @@ static func act(sim: Simulation, villager: Villager) -> void:
 	if _should_stop_to_eat(sim, villager):
 		abandon(villager)
 	if villager.is_moving():
-		_walk(sim, villager)
+		walk(sim, villager)
 		return
 	if villager.task == null:
 		_start(villager, VillagerMind.decide(sim, villager))
@@ -56,6 +56,8 @@ static func act(sim: Simulation, villager: Villager) -> void:
 			sim.dangers.wolves.drive_off(sim, villager)
 		VillagerTask.Kind.CARE:
 			SicknessDanger.care_for(sim, villager)
+		VillagerTask.Kind.SALVAGE:
+			WoodWork.salvage(sim, villager)
 		VillagerTask.Kind.PRAY:
 			Faith.pray(sim, villager)
 
@@ -160,7 +162,8 @@ static func _start(villager: Villager, task: VillagerTask) -> void:
 		task.building.on_the_way[task.cargo] = promised + task.claims.size()
 
 
-static func _walk(sim: Simulation, villager: Villager) -> void:
+## One tick of walking along the path.
+static func walk(sim: Simulation, villager: Villager) -> void:
 	if not sim.grid.is_walkable(villager.path[0]):
 		# Something was built in the way since the route was chosen.
 		villager.move_progress = 0.0

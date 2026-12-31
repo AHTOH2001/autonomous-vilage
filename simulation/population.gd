@@ -12,6 +12,10 @@ const MALE_NAMES: Array[String] = [
 	"Cole", "Dag", "Emil", "Gus", "Hugo", "Ivo", "Jory", "Klaus", "Lars", "Milo", "Otto",
 	"Piet", "Rolf", "Sven", "Tomas", "Ulf", "Viggo", "Wim", "Yann",
 ]
+const TRAVELLER_TRADES: Array[Villager.Job] = [
+	Villager.Job.FARMER, Villager.Job.FARMER, Villager.Job.FORAGER,
+	Villager.Job.WOODCUTTER, Villager.Job.BUILDER,
+]
 const PAIRING_CHANCE: float = 0.4
 const MIN_PARENT_AGE: int = 16
 const MAX_MOTHER_AGE: int = 42
@@ -25,42 +29,58 @@ const OLD_AGE: int = 45
 const DEATH_CHANCE_PER_YEAR_OVER: float = 0.006
 
 
-static func create_settlers(sim: Simulation, amount: int) -> void:
-	for index: int in amount:
+## Creates people who are not part of the village yet. A band with a family has two
+## half-grown children along, so that a new generation takes up work within a few years.
+static func create_band(
+		sim: Simulation, adults: int, cell: Vector2i, has_family: bool) -> Array[Villager]:
+	var band: Array[Villager] = []
+	for index: int in adults:
 		var sex: Villager.Sex = (index % 2) as Villager.Sex
-		var born: int = -roundi(sim.rng.randf_range(16.0, 28.0) * Calendar.TICKS_PER_YEAR)
-		var cell: Vector2i = sim.storehouse.get_door_cell() + Vector2i(index % 4 - 1, index / 4)
-		var settler: Villager = Villager.new(sim.take_id(), pick_name(sim, sex), sex, born, cell)
-		settler.toughness = _pick_toughness(sim)
-		settler.helpfulness = _pick_helpfulness(sim)
-		settler.superstition = _pick_superstition(sim)
-		settler.hunger = sim.rng.randf() * 0.4
-		sim.villagers.append(settler)
-	_bring_family(sim)
+		var member: Villager = _create_person(
+				sim, sex, sim.rng.randf_range(16.0, 28.0), cell, band)
+		member.job = TRAVELLER_TRADES[sim.rng.randi_range(0, TRAVELLER_TRADES.size() - 1)]
+		member.job_start_tick = sim.tick - Calendar.TICKS_PER_YEAR * 2
+		band.append(member)
+	if has_family:
+		_add_family(sim, band)
+	return band
 
 
-## The first two settlers arrive as a couple with half-grown children, so the
-## village sees a new generation take up work within a few years.
-static func _bring_family(sim: Simulation) -> void:
-	var father: Villager = sim.villagers[0]
-	var mother: Villager = sim.villagers[1]
-	if father.sex == Villager.Sex.FEMALE:
-		mother = sim.villagers[0]
-		father = sim.villagers[1]
+static func create_settlers(sim: Simulation, amount: int) -> void:
+	var door: Vector2i = sim.storehouse.get_door_cell()
+	sim.villagers = create_band(sim, amount, door, true)
+	for index: int in sim.villagers.size():
+		var settler: Villager = sim.villagers[index]
+		settler.job = Villager.Job.CHILD
+		settler.cell = door + Vector2i(index % 4 - 1, index / 4)
+		settler.destination = settler.cell
+
+
+static func _add_family(sim: Simulation, band: Array[Villager]) -> void:
+	var mother: Villager = band[0]
+	var father: Villager = band[1]
 	father.partner = mother
 	mother.partner = father
 	for parent: Villager in [father, mother]:
-		parent.birth_tick = -roundi(sim.rng.randf_range(30.0, 34.0) * Calendar.TICKS_PER_YEAR)
+		parent.birth_tick = sim.tick - roundi(sim.rng.randf_range(30.0, 34.0) * Calendar.TICKS_PER_YEAR)
 	for age: float in [sim.rng.randf_range(10.5, 12.5), sim.rng.randf_range(8.0, 10.0)]:
 		var sex: Villager.Sex = sim.rng.randi_range(0, 1) as Villager.Sex
-		var child: Villager = Villager.new(sim.take_id(), pick_name(sim, sex), sex,
-				-roundi(age * Calendar.TICKS_PER_YEAR), mother.cell)
+		var child: Villager = _create_person(sim, sex, age, mother.cell, band)
 		child.parents = [mother, father]
-		child.toughness = _pick_toughness(sim)
-		child.helpfulness = _pick_helpfulness(sim)
-		child.superstition = _pick_superstition(sim)
-		child.hunger = sim.rng.randf() * 0.4
-		sim.villagers.append(child)
+		band.append(child)
+
+
+static func _create_person(
+		sim: Simulation, sex: Villager.Sex, age: float, cell: Vector2i,
+		company: Array[Villager]) -> Villager:
+	var person: Villager = Villager.new(sim.take_id(), pick_name(sim, sex, company), sex,
+			sim.tick - roundi(age * Calendar.TICKS_PER_YEAR), cell)
+	person.last_birth_tick = sim.tick - Calendar.TICKS_PER_YEAR
+	person.toughness = _pick_toughness(sim)
+	person.helpfulness = _pick_helpfulness(sim)
+	person.superstition = _pick_superstition(sim)
+	person.hunger = sim.rng.randf() * 0.4
+	return person
 
 
 static func update_season(sim: Simulation) -> void:
@@ -73,10 +93,11 @@ static func update_season(sim: Simulation) -> void:
 			sim.bury(villager, "old age")
 
 
-static func pick_name(sim: Simulation, sex: Villager.Sex) -> String:
+static func pick_name(
+		sim: Simulation, sex: Villager.Sex, company: Array[Villager] = []) -> String:
 	var names: Array[String] = (
 			FEMALE_NAMES if sex == Villager.Sex.FEMALE else MALE_NAMES).duplicate()
-	for villager: Villager in sim.villagers:
+	for villager: Villager in sim.villagers + company:
 		names.erase(villager.name)
 	if names.is_empty():
 		names = FEMALE_NAMES if sex == Villager.Sex.FEMALE else MALE_NAMES

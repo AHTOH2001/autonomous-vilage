@@ -6,6 +6,7 @@ const FELL_TICKS: int = 160
 const FELL_TICKS_WITH_HUT: int = 110
 const PLANT_TICKS: int = 60
 const REPAIR_TICKS: int = 130
+const SALVAGE_TICKS: int = 70
 
 
 static func fell_tree(sim: Simulation, villager: Villager) -> void:
@@ -82,6 +83,25 @@ static func repair(sim: Simulation, villager: Villager) -> void:
 				building.mend()
 				sim.use_up(villager.carried.pop_back())
 				VillagerBody.finish(villager)
+
+
+## Pulls usable pieces out of an old ruin and brings them to the storehouse.
+static func salvage(sim: Simulation, villager: Villager) -> void:
+	var ruin: Building = villager.task.building
+	match villager.task.step:
+		0:
+			VillagerBody.go_to(sim, villager, get_work_spot(ruin, villager.id))
+		1:
+			if not ruin.is_ruin or ruin.materials.is_empty():
+				VillagerBody.finish(villager)
+			elif VillagerBody.work(sim, villager, SALVAGE_TICKS):
+				for index: int in mini(Villager.HEAVY_LIMIT, ruin.materials.size()):
+					VillagerBody.pick_up(villager, sim.take_from_ruin(ruin))
+				sim.clear_ruin_if_empty(ruin)
+				VillagerBody.go_to(sim, villager, sim.storehouse.get_door_cell())
+		_:
+			VillagerBody.put_in_store(sim, villager)
+			VillagerBody.finish(villager)
 
 
 ## Builders spread out: each one works at a different corner.

@@ -119,7 +119,7 @@ static func get_farming_factor(sim: Simulation) -> float:
 	return 1.0 - EFFECT_ON_FARMING * get_pull(sim)
 
 
-static func add_shrine_to_council(sim: Simulation, choices: Array[VillageCouncil.Choice]) -> void:
+static func add_shrine_to_council(sim: Simulation, choices: Array[VillageChoice]) -> void:
 	var pull: float = get_pull(sim)
 	if absf(pull) < SHARED_BELIEF or sim.has_building(VillageCouncil.SHRINE):
 		return

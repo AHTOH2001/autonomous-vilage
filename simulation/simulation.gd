@@ -13,6 +13,8 @@ const RICH_SOIL_MEALS: int = 1
 const RICH_SOIL_GROWTH: float = 1.15
 ## Trees within this distance of the store count as the village's own wood.
 const WOODLAND_RADIUS: float = 16.0
+## Share of a fallen building that can still be used when nobody is there to clear it.
+const RUIN_SALVAGE: float = 0.6
 const WEAR_INTERVAL: int = 50
 ## How much longer food keeps in a village with a granary.
 const GRANARY_KEEPING: float = 2.0
@@ -50,6 +52,12 @@ var rich_soil: Dictionary[Vector2i, int] = {}
 ## The player's side of the world.
 var spirit: Spirit = Spirit.new()
 var dangers: Dangers = Dangers.new()
+var newcomers: Newcomers = Newcomers.new()
+## Every village that stood here, in order. The last one is the current one.
+var chapters: Array[Chapter] = []
+var abandoned_tick: int = -1
+## Where this village buries its dead, or (-1, -1) if nobody has died yet.
+var graveyard: Vector2i = Vector2i(-1, -1)
 ## How many people the village thinks one field can feed. It is often wrong.
 var believed_people_per_field: float
 var weather: String = ""
@@ -71,7 +79,7 @@ var used_up: Dictionary[Item.Kind, int] = {}
 var spoiled_last_year: int = 0
 var character: VillageCharacter
 ## What the council weighed up at its last meeting, best first.
-var council: Array[VillageCouncil.Choice] = []
+var council: Array[VillageChoice] = []
 ## Young people who took up a parent's trade, and those who did not.
 var followed_parent: int = 0
 var chose_own_way: int = 0
@@ -81,7 +89,10 @@ var _spoiled_this_year: int = 0
 var _untimely_deaths: int = 0
 
 
-func _init(seed_number: int) -> void:
+## A blank world is filled in from a saved game.
+func _init(seed_number: int, is_blank: bool = false) -> void:
+	if is_blank:
+		return
 	run_seed = seed_number
 	rng.seed = seed_number
 	var camp: Vector2i = MapGenerator.generate(self, MAP_SIZE)
@@ -91,10 +102,13 @@ func _init(seed_number: int) -> void:
 	grid.block(storehouse.get_rect())
 	for index: int in STARTING_MEALS:
 		store_item(_add_item(Item.Kind.GRAIN, -1, storehouse.get_door_cell()))
+	_begin_chapter()
 	character = VillageCharacter.new(rng)
 	believed_people_per_field = rng.randf_range(6.0, 12.0)
 	Population.create_settlers(self, SETTLERS)
-	log_event("%d people set up camp with food for one season." % villagers.size())
+	note_population()
+	log_event("%d people found %s, with food for one season." % [
+		villagers.size(), get_village_name()])
 
 
 func step() -> void:
@@ -110,6 +124,7 @@ func step() -> void:
 			VillagerBody.act(self, villager)
 	spirit.recover()
 	dangers.step(self)
+	newcomers.step(self)
 	_grow_crops()
 	_wear_down_buildings()
 	_spread_forest()
@@ -119,6 +134,61 @@ func step() -> void:
 ## True once nobody is left. The world goes on without them.
 func is_abandoned() -> bool:
 	return villagers.is_empty()
+
+
+func get_village_name() -> String:
+	return chapters.back().name if not chapters.is_empty() else ""
+
+
+func note_population() -> void:
+	chapters.back().most_people = maxi(chapters.back().most_people, villagers.size())
+
+
+## Starts a new village. Its people arrive afterwards. At the same place they take over
+## whatever still stands, and elsewhere the old village is given up for good.
+func found_village(origin: Vector2i) -> void:
+	_begin_chapter()
+	abandoned_tick = -1
+	character = VillageCharacter.new(rng)
+	believed_people_per_field = rng.randf_range(6.0, 12.0)
+	council.clear()
+	next_council_tick = tick
+	grain_loss = 0.0
+	graveyard = Vector2i(-1, -1)
+	if origin == storehouse.origin:
+		if storehouse.is_ruin:
+			storehouse.restore()
+	else:
+		_give_up_old_village()
+		storehouse = Building.new(take_id(), STOREHOUSE, origin)
+		storehouse.stage = STOREHOUSE.get_stage_count()
+		buildings.append(storehouse)
+		grid.block(storehouse.get_rect())
+	for building: Building in buildings:
+		building.is_former = building.is_ruin
+	village_goal = "Settle in"
+	village_reason = "They have only just arrived."
+
+
+## Travellers bring some food of their own.
+func bring_meal() -> void:
+	store_item(_add_item(Item.Kind.GRAIN, -1, storehouse.get_door_cell()))
+
+
+## Pulls one piece out of a ruin. It is loose again, like anything else.
+func take_from_ruin(ruin: Building) -> Item:
+	var item: Item = ruin.materials.pop_back()
+	item.cell = ruin.get_door_cell()
+	item.place = Item.Place.GROUND
+	items.append(item)
+	return item
+
+
+## Nothing useful is left, so grass grows over the place.
+func clear_ruin_if_empty(ruin: Building) -> void:
+	if ruin.materials.is_empty() and ruin != storehouse:
+		buildings.erase(ruin)
+		grid.unblock(ruin.get_rect())
 
 
 func take_id() -> int:
@@ -141,7 +211,10 @@ func add_tree(cell: Vector2i, planted_tick: int) -> ForestTree:
 
 
 func can_tree_grow(cell: Vector2i) -> bool:
-	if trees.has(cell) or not grid.is_walkable(cell) or _is_near_construction(cell, 2):
+	if trees.has(cell) or not grid.is_walkable(cell):
+		return false
+	# Nobody keeps an empty village clear of trees.
+	if _is_near_construction(cell, 0 if is_abandoned() else 2):
 		return false
 	for bush: BerryBush in bushes:
 		if bush.cell == cell:
@@ -473,9 +546,12 @@ func bury(villager: Villager, cause: String) -> void:
 	graves.append(Grave.new(villager, cause, _find_grave_cell(), tick))
 	log_event("%s dies of %s, aged %d." % [villager.name, cause, villager.get_age(tick)])
 	if is_abandoned():
+		abandoned_tick = tick
+		chapters.back().end_year = Calendar.get_year(tick)
+		chapters.back().ending = "The last one, %s, died of %s." % [villager.name, cause]
 		village_goal = "Nobody is left"
 		village_reason = "The last villager died of %s." % cause
-		log_event("The village stands empty.")
+		log_event("%s stands empty." % get_village_name())
 
 
 func has_room(home: Building) -> bool:
@@ -561,7 +637,8 @@ func is_site_free(rect: Rect2i) -> bool:
 ## A number that is the same only when two worlds are the same.
 func get_fingerprint() -> int:
 	var parts: Array = [tick, rng.state, history.size(), graves.size(), spirit.strength,
-			dangers.fire.flames.size(), dangers.flood.level, dangers.wolves.pack.size()]
+			dangers.fire.flames.size(), dangers.flood.level, dangers.wolves.pack.size(),
+			chapters.size(), newcomers.band.members.size() if newcomers.band != null else 0]
 	for villager: Villager in villagers:
 		parts.append_array([villager.name, villager.cell, villager.hunger, villager.health,
 			villager.awe, villager.opinion])
@@ -592,8 +669,11 @@ func _start_season() -> void:
 			spoiled_last_year = _spoiled_this_year
 			_spoiled_this_year = 0
 	_spoil_food()
+	newcomers.start_season(self)
 	if is_abandoned():
+		_overgrow()
 		return
+	note_population()
 	if tick > 0:
 		var change: String = character.live_through_season(
 				rng, is_food_critical(), get_store_fullness() > 0.5, _untimely_deaths)
@@ -647,17 +727,56 @@ func _wear_down_buildings() -> void:
 		var is_neglected: bool = is_abandoned() or (
 				building.definition.residents > 0 and is_empty_home(building))
 		building.wear_down(WEAR_INTERVAL, is_neglected)
-		if building.condition <= 0.0 and building != storehouse:
+		if building.condition <= 0.0 and (building != storehouse or is_abandoned()):
 			collapse(building, "A neglected %s collapses." % building.definition.display_name.to_lower())
 
 
 func collapse(building: Building, text: String) -> void:
-	for item: Item in building.collapse():
+	for item: Item in building.collapse(RUIN_SALVAGE if is_abandoned() else 0.0):
 		used_up[item.kind] = used_up.get(item.kind, 0) + 1
 	for villager: Villager in villagers:
 		if villager.home == building:
 			villager.home = null
+	if building == storehouse:
+		_scatter_stock()
 	log_event(text)
+
+
+## What lay in the storehouse ends up in the open beside it.
+func _scatter_stock() -> void:
+	for meal: Item in larder:
+		items.append(meal)
+	larder.clear()
+	for item: Item in items:
+		if item.place == Item.Place.STORED:
+			item.place = Item.Place.GROUND
+			item.cell = storehouse.get_door_cell()
+
+
+func _begin_chapter() -> void:
+	var names: Array[String] = Chapter.NAMES.duplicate()
+	for chapter: Chapter in chapters:
+		names.erase(chapter.name)
+	if names.is_empty():
+		names = Chapter.NAMES
+	chapters.append(Chapter.new(names[rng.randi_range(0, names.size() - 1)], Calendar.get_year(tick)))
+
+
+## Without people the fields go wild after a year, and the forest may take them back.
+func _overgrow() -> void:
+	if fields.is_empty() or tick - abandoned_tick < Calendar.TICKS_PER_YEAR:
+		return
+	fields.clear()
+	log_event("Grass grows over the fields of %s." % get_village_name())
+
+
+func _give_up_old_village() -> void:
+	for building: Building in buildings:
+		if not building.is_ruin:
+			for item: Item in building.collapse(RUIN_SALVAGE):
+				used_up[item.kind] = used_up.get(item.kind, 0) + 1
+	_scatter_stock()
+	fields.clear()
 
 
 func _spoil_food() -> void:
@@ -694,8 +813,9 @@ func _find_grave_cell() -> Vector2i:
 		taken[bush.cell] = true
 	for rock: Rock in rocks:
 		taken[rock.cell] = true
-	var start: Vector2i = graves[0].cell if not graves.is_empty() else (
-			storehouse.get_door_cell() + Vector2i(rng.randi_range(-9, 9), 9))
+	if graveyard == Vector2i(-1, -1):
+		graveyard = storehouse.get_door_cell() + Vector2i(rng.randi_range(-9, 9), 9)
+	var start: Vector2i = graveyard
 	for radius: int in range(0, 20):
 		for y: int in range(-radius, radius + 1):
 			for x: int in range(-radius, radius + 1):
