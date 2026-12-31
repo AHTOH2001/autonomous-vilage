@@ -5,6 +5,8 @@ extends RefCounted
 const REST_TICKS: int = 25
 ## From this hunger people put down their work to eat, if there is food in store.
 const TOO_HUNGRY_TO_WORK: float = 0.8
+## Routes are longer than the straight line.
+const DETOUR: float = 1.4
 
 
 static func act(sim: Simulation, villager: Villager) -> void:
@@ -46,6 +48,14 @@ static func act(sim: Simulation, villager: Villager) -> void:
 			CraftWork.mine(sim, villager)
 		VillagerTask.Kind.FORGE:
 			CraftWork.forge(sim, villager)
+		VillagerTask.Kind.FIGHT_FIRE:
+			sim.dangers.fire.fight(sim, villager)
+		VillagerTask.Kind.FLEE:
+			sim.dangers.wolves.flee(sim, villager)
+		VillagerTask.Kind.DRIVE_OFF:
+			sim.dangers.wolves.drive_off(sim, villager)
+		VillagerTask.Kind.CARE:
+			SicknessDanger.care_for(sim, villager)
 		VillagerTask.Kind.PRAY:
 			Faith.pray(sim, villager)
 
@@ -71,7 +81,7 @@ static func spend_effort(sim: Simulation, villager: Villager) -> float:
 	var effort: float = villager.get_efficiency(villager.task.trade, sim.tick)
 	if villager.task.trade == villager.job:
 		villager.tool_life = maxf(villager.tool_life - 1.0, 0.0)
-	return effort * 0.5 if villager.health < 0.5 else effort
+	return effort * 0.5 if villager.health < 0.5 or villager.is_sick() else effort
 
 
 ## Adds a tick of work. Returns true when it is done.
@@ -130,9 +140,13 @@ static func abandon(villager: Villager) -> void:
 
 
 static func _should_stop_to_eat(sim: Simulation, villager: Villager) -> bool:
-	if villager.task == null or villager.hunger < TOO_HUNGRY_TO_WORK or villager.is_moving():
+	if villager.task == null or not villager.is_hungry():
 		return false
-	if villager.task.kind == VillagerTask.Kind.EAT or not villager.carried.is_empty():
+	if villager.task.is_urgent() or not villager.carried.is_empty():
+		return false
+	# The further away the food is, the sooner they have to leave.
+	var way: float = Vector2(villager.cell).distance_to(Vector2(sim.storehouse.origin))
+	if villager.hunger < TOO_HUNGRY_TO_WORK and villager.can_travel(way * DETOUR):
 		return false
 	return sim.find_stored_meal() != null
 

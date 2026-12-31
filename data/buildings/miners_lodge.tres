@@ -6,6 +6,7 @@
 script = ExtResource("1")
 id = &"miners_lodge"
 display_name = "Miner's lodge"
+description = "The workplace of the miners. Nobody can become a miner without it. They bring stone for buildings and ore for tools."
 size = Vector2i(2, 2)
 logs_per_stage = PackedInt32Array(2, 2, 2, 2)
 stones_per_stage = PackedInt32Array(0, 0, 0, 0)

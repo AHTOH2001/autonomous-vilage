@@ -30,6 +30,7 @@ const HEAVY_LIMIT: int = 2
 const FOOD_LIMIT: int = 6
 const TICKS_PER_CELL: float = 4.0
 const LOADED_SLOWDOWN: float = 1.25
+const WADING_SLOWDOWN: float = 2.0
 const CHILD_SLOWDOWN: float = 1.4
 
 ## Hunger rises from 0 to 1 in this many ticks. At 1 their health starts to fail.
@@ -72,6 +73,14 @@ var superstition: float = 0.5
 var awe: float = 0.0
 ## From -1 for fear to 1 for trust.
 var opinion: float = 0.0
+## Ticks until a sickness is over. 0 means healthy.
+var sick_ticks: int = 0
+var immune_until: int = -1
+## Claimed by whoever is nursing them.
+var care: Claimable = Claimable.new()
+## What last hurt them, which is what they die of if it comes to that.
+var last_harm: String = "hunger"
+var is_wading: bool = false
 var memories: Array[String] = []
 var last_prayer_tick: int = -Calendar.TICKS_PER_YEAR
 ## When they last saw the spirit act, and what they felt.
@@ -137,8 +146,22 @@ func is_hungry() -> bool:
 	return hunger >= HUNGRY
 
 
+## True if they can walk this many cells before hunger makes them suffer.
+func can_travel(cells: float) -> bool:
+	return hunger + cells * TICKS_PER_CELL * LOADED_SLOWDOWN / TICKS_TO_STARVING < 0.9
+
+
 func is_starving() -> bool:
 	return hunger >= 1.0
+
+
+func is_sick() -> bool:
+	return sick_ticks > 0
+
+
+func hurt(amount: float, cause: String) -> void:
+	health -= amount
+	last_harm = cause
 
 
 func is_moving() -> bool:
@@ -158,8 +181,8 @@ func live(tick: int) -> void:
 	if is_starving():
 		if job == Job.CHILD:
 			starving_ticks_as_child += 1
-		health -= 1.0 / (TICKS_TO_DEATH * toughness)
-	else:
+		hurt(1.0 / (TICKS_TO_DEATH * toughness), "hunger")
+	elif not is_sick():
 		health = minf(health + 1.0 / TICKS_TO_RECOVER, 1.0)
 
 
@@ -179,6 +202,8 @@ func get_move_rate() -> float:
 	var ticks: float = TICKS_PER_CELL * Vector2(cell).distance_to(Vector2(path[0]))
 	if not carried.is_empty():
 		ticks *= LOADED_SLOWDOWN
+	if is_wading:
+		ticks *= WADING_SLOWDOWN
 	if job == Job.CHILD:
 		ticks *= CHILD_SLOWDOWN
 	return 1.0 / ticks

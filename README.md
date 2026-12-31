@@ -14,8 +14,8 @@ the top of the screen. Type a seed there to replay the same map.
 | Mouse wheel | Zoom |
 | Space | Pause |
 | 1, 2, 3, 4 | Speed |
-| Z, X, C, V, B, or the buttons on the left | Choose a power, then left click to use it. Escape puts it away. |
-| Left click | Inspect a villager, building, field, bush, rock, tree or grave |
+| Z, X, C, V, B, or the buttons on the left | Choose a power, then left click to use it. Right click or Escape puts it away. |
+| Left click | Inspect anything: people, buildings, fields, trees, rich soil, lakes, wolves |
 
 ## How it is organised
 
@@ -44,6 +44,13 @@ always gives the same story, at any speed.
 You are an unseen spirit. Each power in `data/powers/` costs strength, which comes back
 slowly. `spirit.gd` changes the land, never the people. `faith.gd` decides who notices,
 what they feel about it and how that sways the village.
+
+## What can go wrong
+
+`dangers.gd` runs five dangers, each in its own `*_danger.gd` file. None is scripted: fire
+needs dry land, floods need wet years or snow melt, sickness needs hunger, crowding or cold,
+and wolves come in winter, sooner where the forest is thin. People fight fires, nurse the
+sick, run from wolves or drive them off.
 
 ## Tests
 

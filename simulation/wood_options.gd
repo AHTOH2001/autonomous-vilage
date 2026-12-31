@@ -67,6 +67,9 @@ static func _consider_storing(
 			nearest = item
 	if nearest == null:
 		return
+	var way_back: float = Vector2(nearest.cell).distance_to(Vector2(sim.storehouse.origin))
+	if not villager.can_travel(sqrt(nearest_distance) + way_back):
+		return
 	var option: VillagerTask = VillagerTask.new(
 			VillagerTask.Kind.STORE_GOODS,
 			(1.05 - VillagerMind.get_travel_cost(villager.cell, nearest.cell))

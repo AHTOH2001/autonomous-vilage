@@ -6,6 +6,8 @@ const STAGE_NAMES: Array[String] = ["foundation", "frame", "walls", "roof"]
 
 @export var id: StringName
 @export var display_name: String
+## What it is for, in the words the player reads.
+@export_multiline var description: String
 @export var size: Vector2i = Vector2i(2, 2)
 ## Logs that must be on site before each stage can start.
 @export var logs_per_stage: PackedInt32Array = PackedInt32Array([1, 1, 1, 1])

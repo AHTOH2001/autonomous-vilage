@@ -14,6 +14,7 @@ const OPINION_KEPT: float = 0.96
 const TALK: float = 0.15
 ## Believers who go hungry ask why the spirit let it happen.
 const HUNGER_DOUBT: float = 0.1
+const DISASTER_DOUBT: float = 0.1
 ## Children take over most of what their parents believe.
 const INHERITED: float = 0.8
 ## How much trust makes a village careless with its fields, and how much fear makes it hoard.
@@ -74,6 +75,15 @@ static func live_through_season(sim: Simulation) -> void:
 			villager.opinion = maxf(villager.opinion - HUNGER_DOUBT * villager.awe * 2.0, -0.1)
 	if is_hungry and awe > 0.3 and opinion > 0.15:
 		sim.log_event("The store is empty, and people ask why the spirit lets them go hungry.")
+
+
+## Believers wonder why the spirit let a disaster happen.
+static func blame(sim: Simulation, what: String) -> void:
+	if get_awe(sim) < 0.25:
+		return
+	for villager: Villager in sim.villagers:
+		villager.opinion = maxf(villager.opinion - DISASTER_DOUBT * villager.awe, -1.0)
+	sim.log_event("People wonder whether the spirit sent the %s." % what)
 
 
 static func inherit(child: Villager) -> void:

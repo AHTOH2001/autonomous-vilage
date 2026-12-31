@@ -37,9 +37,10 @@ func _run(seed_number: int, years: int, player: String) -> void:
 	for building: Building in sim.buildings:
 		if building.is_complete():
 			built[building.definition.display_name] = built.get(building.definition.display_name, 0) + 1
-	print("seed %d: %s, people every 5 years %s, peak %d, born %d, deaths %s, first starved %s, fields %d, ruins %d, last grain loss %d%%\n    %s, tools made %d, cares about %s, changed %d times, followed parent %d, did not %d\n    player %s used %d powers, awe %.2f, opinion %.2f, shrine %s" % [
+	print("seed %d: %s, people every 5 years %s, peak %d, born %d, deaths %s, first starved %s, fields %d, ruins %d, last grain loss %d%%\n    %s, tools made %d, cares about %s, changed %d times, followed parent %d, did not %d\n    player %s used %d powers, awe %.2f, opinion %.2f, shrine %s\n    dangers %s, trees burnt %d" % [
 		seed_number, ending, population, peak, sim.births, sim.deaths, first_hunger, sim.fields.size(), ruins,
 		roundi(sim.grain_loss * 100.0), built, sim.created.get(Item.Kind.TOOL, 0),
 		VillageCharacter.VALUE_NAMES[sim.character.get_top_value()], sim.character.changes,
 		sim.followed_parent, sim.chose_own_way, player, sim.spirit.uses.size(), Faith.get_awe(sim),
-		Faith.get_opinion(sim), sim.has_building(VillageCouncil.SHRINE)])
+		Faith.get_opinion(sim), sim.has_building(VillageCouncil.SHRINE),
+		sim.dangers.counts, sim.dangers.fire.burnt_trees])

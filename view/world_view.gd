@@ -40,7 +40,18 @@ const DRY_SOIL: Color = Color(0.72, 0.6, 0.42)
 const RICH_SOIL: Color = Color(0.3, 0.42, 0.14)
 const THANKFUL: Color = Color(0.6, 0.95, 0.5)
 const AFRAID: Color = Color(1.0, 0.45, 0.35)
+const STORM_STREAKS: int = 700
+## Movement of rain and snow in a storm, in pixels per tick.
+const RAIN_VELOCITY: Vector2 = Vector2(12, 16)
+const SNOW_VELOCITY: Vector2 = Vector2(4, 3)
 const RAIN_DROPS: int = 70
+const FLOOD_WATER: Color = Color(0.33, 0.52, 0.66, 0.72)
+const FIRE_COLORS: Array[Color] = [
+	Color(0.86, 0.26, 0.1), Color(0.97, 0.55, 0.13), Color(1.0, 0.85, 0.35),
+]
+const WOLF: Color = Color(0.36, 0.37, 0.41)
+const SICK: Color = Color(0.55, 0.78, 0.35)
+const FLASH_TICKS: float = 8.0
 const REACTION_TICKS: float = 60.0
 ## How each season tints the land and the leaves.
 const LAND_TINTS: Dictionary[Calendar.Season, Color] = {
@@ -105,6 +116,9 @@ func find_at(point: Vector2) -> RefCounted:
 			nearest = villager
 	if nearest != null:
 		return nearest
+	for wolf: Wolf in _sim.dangers.wolves.pack:
+		if get_cell_center(wolf.get_position(_tick_fraction)).distance_to(point) < CELL_SIZE * 0.7:
+			return wolf
 	var cell: Vector2i = get_cell(point)
 	for building: Building in _sim.buildings:
 		if building.get_rect().has_point(cell):
@@ -121,7 +135,14 @@ func find_at(point: Vector2) -> RefCounted:
 	for field: Field in _sim.fields:
 		if field.get_rect().has_point(cell):
 			return field
-	return _sim.trees.get(cell)
+	if _sim.trees.has(cell):
+		return _sim.trees[cell]
+	if _sim.grid.contains(cell) and not GroundText.describe(_sim, cell).is_empty():
+		return GroundSpot.new(cell)
+	# The stock lies in the open on both sides of the storehouse.
+	if _sim.storehouse.get_rect().grow_individual(3, 0, 2, 0).has_point(cell):
+		return _sim.storehouse
+	return null
 
 
 func _draw() -> void:
@@ -143,12 +164,18 @@ func _draw() -> void:
 		_draw_rock(rock)
 	for tree: ForestTree in _sim.trees.values():
 		_draw_tree(tree)
+	_draw_flood()
 	_draw_loose_items()
 	for building: Building in _sim.buildings:
 		_draw_building(building)
 	_draw_selection()
 	for villager: Villager in _sim.villagers:
 		_draw_villager(villager)
+	for wolf: Wolf in _sim.dangers.wolves.pack:
+		_draw_wolf(wolf)
+	for flame: Flame in _sim.dangers.fire.flames.values():
+		_draw_flame(flame)
+	_draw_storm()
 	for use: PowerUse in _sim.spirit.get_active(_sim.tick):
 		_draw_power(use)
 	for villager: Villager in _sim.villagers:
@@ -296,6 +323,86 @@ func _draw_power(use: PowerUse) -> void:
 		_:
 			draw_circle(center, reach, Color(color, 0.5 * (1.0 - age)))
 			draw_arc(center, reach * age, 0.0, TAU, 48, Color(color, 1.0 - age), 3.0)
+
+
+func _draw_flood() -> void:
+	for cell: Vector2i in _sim.dangers.flood.get_flooded_cells():
+		var corner: Vector2 = Vector2(cell) * CELL_SIZE
+		draw_rect(Rect2(corner, Vector2(CELL_SIZE, CELL_SIZE)), FLOOD_WATER)
+		var drift: float = fmod((_sim.tick + _tick_fraction) * 0.15 + hash(cell) % 24, CELL_SIZE - 8.0)
+		draw_line(corner + Vector2(drift, 12), corner + Vector2(drift + 7, 12), Color(1, 1, 1, 0.3), 1.5)
+
+
+func _draw_flame(flame: Flame) -> void:
+	var rect: Rect2 = Rect2(Vector2(flame.cell) * CELL_SIZE, Vector2(CELL_SIZE, CELL_SIZE))
+	var tongues: int = 3
+	if flame.building != null:
+		var place: Rect2 = Rect2(flame.building.get_rect())
+		rect = Rect2(place.position * CELL_SIZE, place.size * CELL_SIZE)
+		tongues = 9
+	draw_circle(rect.get_center(), rect.size.x * 0.8, Color(1.0, 0.55, 0.15, 0.16))
+	var time: float = _sim.tick + _tick_fraction
+	for index: int in tongues:
+		var spot: Vector2 = rect.position + rect.size * Vector2(
+				float(hash(flame.cell.x * 31 + flame.cell.y * 7 + index) % 80 + 10) / 100.0,
+				float(hash(flame.cell.y * 57 + flame.cell.x * 3 + index) % 60 + 30) / 100.0)
+		var height: float = 11.0 + sin(time * 0.8 + index * 1.7) * 4.0
+		draw_colored_polygon(PackedVector2Array([
+			spot + Vector2(-4, 0), spot + Vector2(4, 0),
+			spot + Vector2(sin(time * 0.5 + index) * 3.0, -height)]), FIRE_COLORS[index % 3])
+		var rise: float = fmod(time / 18.0 + index / 3.0, 1.0)
+		if index < 3:
+			draw_circle(spot - Vector2(0, 12.0 + rise * 26.0), 3.0 + rise * 5.0,
+					Color(0.2, 0.2, 0.2, 0.4 * (1.0 - rise)))
+
+
+func _draw_wolf(wolf: Wolf) -> void:
+	var point: Vector2 = get_cell_center(wolf.get_position(_tick_fraction))
+	var forward: Vector2 = Vector2.RIGHT
+	if not wolf.path.is_empty() and wolf.path[0] != wolf.cell:
+		forward = Vector2(wolf.path[0] - wolf.cell).normalized()
+	draw_circle(point + Vector2(1.5, 3), 6.0, SHADOW)
+	draw_line(point - forward * 11.0, point - forward * 5.0, WOLF, 2.5)
+	draw_line(point - forward * 5.0, point + forward * 5.0, WOLF, 8.0)
+	draw_circle(point + forward * 7.0, 4.0, WOLF.lightened(0.12))
+	for side: float in [-1.0, 1.0]:
+		draw_circle(point + forward * 8.5 + forward.orthogonal() * side * 1.6, 0.9, HIGHLIGHT)
+
+
+## Every drop crosses the whole map at its own speed and comes back in on the other side,
+## so that the rain stays even everywhere.
+static func get_drop_position(
+		index: int, time: float, area: Vector2, velocity: Vector2) -> Vector2:
+	var start: Vector2 = Vector2(hash(index * 3) % 10000, hash(index * 11) % 10000) / 10000.0
+	var speed: float = 0.8 + float(hash(index * 17) % 100) / 250.0
+	return (area * start + velocity * speed * time).posmodv(area)
+
+
+## A storm darkens the whole map. Lightning shows where it struck.
+func _draw_storm() -> void:
+	var storm: StormDanger = _sim.dangers.storm
+	var time: float = _sim.tick + _tick_fraction
+	if storm.is_blowing(_sim.tick):
+		var edge: float = minf(time - storm.start_tick, storm.end_tick - time) / 25.0
+		var strength: float = clampf(edge, 0.0, 1.0)
+		var world: Rect2 = get_world_rect()
+		draw_rect(world, Color(0.1, 0.13, 0.2, 0.36 * strength))
+		var is_snow: bool = Calendar.get_season(_sim.tick) == Calendar.Season.WINTER
+		for index: int in STORM_STREAKS if storm.is_raining(_sim) else STORM_STREAKS / 5:
+			var tip: Vector2 = world.position + get_drop_position(
+					index, time, world.size, SNOW_VELOCITY if is_snow else RAIN_VELOCITY)
+			if is_snow:
+				draw_circle(tip, 2.0, Color(1, 1, 1, 0.8 * strength))
+			else:
+				draw_line(tip - Vector2(9, 12), tip, Color(0.75, 0.85, 1.0, 0.45 * strength), 1.5)
+	var flash: float = 1.0 - (time - storm.last_strike_tick) / FLASH_TICKS
+	if flash > 0.0 and flash <= 1.0:
+		var ground: Vector2 = get_cell_center(Vector2(storm.last_strike))
+		var bolt: PackedVector2Array = PackedVector2Array([
+			ground + Vector2(26, -230), ground + Vector2(-8, -150), ground + Vector2(14, -140),
+			ground + Vector2(-10, -60), ground + Vector2(8, -55), ground])
+		draw_polyline(bolt, Color(1.0, 1.0, 0.85, flash), 4.0)
+		draw_circle(ground, 26.0, Color(1.0, 1.0, 0.85, flash * 0.5))
 
 
 ## A mark over people who just saw the spirit act, coloured by what they felt.
@@ -476,6 +583,9 @@ func _draw_villager(villager: Villager) -> void:
 	draw_circle(point, 6.0 * size, JOB_COLORS[villager.job])
 	# The face turns grey as their health fails.
 	draw_circle(point - Vector2(0, 4) * size, 3.8 * size, Color.DIM_GRAY.lerp(SKIN, villager.health))
+	if villager.is_sick():
+		draw_circle(point + Vector2(6, -8) * size, 2.6, SICK)
+		draw_circle(point - Vector2(0, 4) * size, 3.8 * size, Color(SICK, 0.45))
 	if villager.is_starving():
 		draw_arc(point, 9.0 * size, 0.0, TAU, 20, Color.CRIMSON, 1.5)
 	for index: int in villager.carried.size():
@@ -507,6 +617,12 @@ func _draw_selection() -> void:
 		var field: Field = selected
 		var land: Rect2 = Rect2(field.get_rect())
 		draw_rect(Rect2(land.position * CELL_SIZE, land.size * CELL_SIZE).grow(2.0), HIGHLIGHT, false, 2.0)
+	elif selected is Wolf:
+		var wolf: Wolf = selected
+		draw_arc(get_cell_center(wolf.get_position(_tick_fraction)), 14.0, 0.0, TAU, 32, HIGHLIGHT, 2.0)
+	elif selected is GroundSpot:
+		var spot: GroundSpot = selected
+		draw_rect(Rect2(Vector2(spot.cell) * CELL_SIZE, Vector2(CELL_SIZE, CELL_SIZE)), HIGHLIGHT, false, 2.0)
 	elif selected is ForestTree or selected is BerryBush or selected is Rock or selected is Grave:
 		var cell: Vector2i = selected.get(&"cell")
 		draw_arc(get_cell_center(Vector2(cell)), 14.0, 0.0, TAU, 32, HIGHLIGHT, 2.0)

@@ -10,6 +10,8 @@ const SITE_WHIM: float = 5.0
 const COUNCIL_PAUSE: int = Calendar.TICKS_PER_SEASON / 2
 ## How strongly rich soil draws new fields.
 const RICH_SOIL_APPEAL: float = 0.6
+## How strongly the memory of a flood keeps buildings away.
+const FLOOD_FEAR: float = 3.0
 const NO_SITE: Vector2i = Vector2i(-1, -1)
 ## How far a hungry or a comfortable season shifts what the village believes.
 const LESSON_OF_HUNGER: float = 0.7
@@ -113,6 +115,8 @@ static func _find_site(sim: Simulation, size: Vector2i, radius: int) -> Vector2i
 			var score: float = sim.rng.randf() * SITE_WHIM - distance
 			if size == Field.SIZE:
 				score += sim.count_rich_soil(Rect2i(origin, size)) * RICH_SOIL_APPEAL
+			else:
+				score -= sim.count_flood_marks(Rect2i(origin, size)) * FLOOD_FEAR
 			if score > best_score:
 				best_score = score
 				best = origin

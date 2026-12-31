@@ -12,6 +12,7 @@ var _buttons: Dictionary[PowerDefinition, Button] = {}
 @onready var _strength: ProgressBar = %Strength
 @onready var _button_list: VBoxContainer = %Buttons
 @onready var _belief: Label = %Belief
+@onready var _slow_down: CheckBox = %SlowDown
 
 
 func _ready() -> void:
@@ -26,6 +27,10 @@ func _ready() -> void:
 		button.pressed.connect(power_chosen.emit.bind(power))
 		_button_list.add_child(button)
 		_buttons[power] = button
+
+
+func wants_slow_danger() -> bool:
+	return _slow_down.button_pressed
 
 
 func update_from(sim: Simulation, aiming: PowerDefinition) -> void:
