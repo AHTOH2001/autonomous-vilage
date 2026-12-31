@@ -7,6 +7,7 @@ const YEARS: int = 6
 ## Enough drops to tell a dense band from chance.
 const TEST_DROPS: int = 8000
 const RAIN_BANDS: int = 16
+const TEST_SAVE: String = "user://test.village"
 
 var _failures: int = 0
 var _reported: Dictionary[String, bool] = {}
@@ -42,6 +43,11 @@ func _init() -> void:
 	_test_everything_is_explained()
 	_test_sickness_has_causes_and_spreads()
 	_test_wolves_hunt_the_lonely_and_fear_groups()
+	_test_empty_villages_fall_into_ruins()
+	_test_newcomers_bring_a_dead_village_back()
+	_test_villages_weigh_up_strangers()
+	_test_a_loaded_game_continues_exactly()
+	_test_a_broken_save_is_refused()
 	print("All tests passed." if _failures == 0 else "%d checks failed." % _failures)
 	quit(mini(_failures, 1))
 
@@ -551,6 +557,113 @@ func _keep_mature_trees(sim: Simulation, amount: int) -> void:
 
 
 ## Things may never appear, vanish or be promised twice, and nobody may get stuck.
+func _create_dead_village(seed_number: int) -> Simulation:
+	var sim: Simulation = _create_quiet_village(seed_number)
+	while sim.tick < Calendar.TICKS_PER_YEAR * 5:
+		sim.step()
+	for villager: Villager in sim.villagers.duplicate():
+		sim.bury(villager, "a test")
+	return sim
+
+
+func _test_empty_villages_fall_into_ruins() -> void:
+	var sim: Simulation = _create_dead_village(7)
+	_check(sim.chapters.back().is_over(), "a dead village has an end in the history")
+	_check(sim.fields.size() > 0, "the village had fields")
+	while sim.tick < Calendar.TICKS_PER_YEAR * 25:
+		# Nobody ever comes here.
+		sim.newcomers.band = null
+		sim.step()
+		if sim.tick % 100 == 0:
+			_check_world_is_consistent(sim)
+		if sim.newcomers.band != null:
+			sim.newcomers.band = null
+	var standing: int = 0
+	var remains: int = 0
+	for building: Building in sim.buildings:
+		standing += 0 if building.is_ruin else 1
+		remains += building.materials.size()
+	_check(standing == 0, "every building of an empty village falls down in the end")
+	_check(remains > 0, "ruins keep something to salvage")
+	_check(sim.fields.is_empty(), "fields go wild")
+
+
+func _test_newcomers_bring_a_dead_village_back() -> void:
+	var refounded: int = 0
+	var salvaged: int = 0
+	for seed_number: int in range(1, 6):
+		var sim: Simulation = _create_dead_village(seed_number)
+		while sim.is_abandoned() and sim.tick < Calendar.TICKS_PER_YEAR * 25:
+			sim.step()
+		for index: int in Calendar.TICKS_PER_YEAR * 2:
+			sim.step()
+			if index % 50 == 0:
+				_check_world_is_consistent(sim)
+			for villager: Villager in sim.villagers:
+				if villager.task != null and villager.task.kind == VillagerTask.Kind.SALVAGE:
+					salvaged += 1
+		refounded += 1 if sim.chapters.size() > 1 else 0
+	print("%d of 5 dead villages were settled again" % refounded)
+	_check(refounded >= 4, "newcomers settle in most dead villages")
+	_check(salvaged > 0, "newcomers take old ruins apart")
+
+
+func _test_villages_weigh_up_strangers() -> void:
+	var welcome_when_rich: int = 0
+	var welcome_when_poor: int = 0
+	for index: int in 20:
+		for is_rich: bool in [true, false]:
+			var sim: Simulation = _create_quiet_village(100 + index)
+			if is_rich:
+				for meal: int in 200:
+					sim.bring_meal()
+			else:
+				sim.larder.clear()
+			sim.newcomers.come(sim)
+			while sim.newcomers.band != null:
+				sim.step()
+			if sim.newcomers.joined > 0:
+				welcome_when_rich += 1 if is_rich else 0
+				welcome_when_poor += 0 if is_rich else 1
+	print("strangers welcome with full stores %d of 20, with empty ones %d of 20" % [
+		welcome_when_rich, welcome_when_poor])
+	_check(welcome_when_rich > welcome_when_poor + 8, "food decides whether strangers may stay")
+
+
+func _test_a_loaded_game_continues_exactly() -> void:
+	var busy: Simulation = Simulation.new(3)
+	while busy.tick < Calendar.TICKS_PER_YEAR * 6 + 1234:
+		busy.step()
+	var visited: Simulation = _create_dead_village(8)
+	while visited.newcomers.band == null:
+		visited.step()
+	for index: int in 70:
+		visited.step()
+	for sim: Simulation in [busy, visited]:
+		var problem: String = SaveStore.write_to(TEST_SAVE, sim)
+		_check(problem.is_empty(), "a game can be saved")
+		var loaded: Simulation = SaveStore.load_game(TEST_SAVE)
+		_check(loaded != null, "a game can be loaded")
+		if loaded == null:
+			continue
+		for index: int in Calendar.TICKS_PER_YEAR * 2:
+			sim.step()
+			loaded.step()
+		_check(loaded.get_fingerprint() == sim.get_fingerprint() and loaded.history == sim.history,
+				"a loaded game continues exactly like the original")
+		_check_world_is_consistent(loaded)
+	DirAccess.remove_absolute(TEST_SAVE)
+
+
+func _test_a_broken_save_is_refused() -> void:
+	var file: FileAccess = FileAccess.open_compressed(
+			TEST_SAVE, FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
+	file.store_var({"version": SaveStore.VERSION + 1})
+	file.close()
+	_check(SaveStore.load_game(TEST_SAVE) == null, "a save from a newer version is refused")
+	DirAccess.remove_absolute(TEST_SAVE)
+
+
 func _check_world_is_consistent(sim: Simulation) -> void:
 	for kind: Item.Kind in [Item.Kind.LOG, Item.Kind.STONE, Item.Kind.ORE, Item.Kind.TOOL]:
 		var built_in: int = 0

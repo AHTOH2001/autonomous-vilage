@@ -759,7 +759,10 @@ func _begin_chapter() -> void:
 		names.erase(chapter.name)
 	if names.is_empty():
 		names = Chapter.NAMES
-	chapters.append(Chapter.new(names[rng.randi_range(0, names.size() - 1)], Calendar.get_year(tick)))
+	var chapter: Chapter = Chapter.new(
+			names[rng.randi_range(0, names.size() - 1)], Calendar.get_year(tick))
+	chapter.first_event = history.size()
+	chapters.append(chapter)
 
 
 ## Without people the fields go wild after a year, and the forest may take them back.

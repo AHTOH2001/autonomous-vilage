@@ -15,6 +15,8 @@ var start_year: int
 var end_year: int = 0
 var most_people: int = 0
 var ending: String = ""
+## Where this village begins in the list of all events.
+var first_event: int = 0
 
 
 func _init(village_name: String, year: int) -> void:
