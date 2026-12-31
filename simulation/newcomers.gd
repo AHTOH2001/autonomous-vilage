@@ -96,21 +96,19 @@ func _arrive(sim: Simulation) -> void:
 ## How the village feels about taking the travellers in, and the main reason.
 func weigh_welcome(sim: Simulation) -> VillageChoice:
 	var prudence: float = sim.character.values[VillageCharacter.Value.PRUDENCE]
+	var needs_hands: bool = sim.get_adults().size() < SMALL_VILLAGE
+	var is_hungry: bool = sim.is_food_critical()
 	var score: float = 0.6 + 0.5 * (sim.get_store_fullness() - 0.5) - 0.1 * prudence
-	var reason: String = "There is food enough to share." if score >= WELCOME_FROM else (
-			"People fear for their own food.")
-	if sim.get_adults().size() < SMALL_VILLAGE:
-		score += 0.35
-		reason = "So few people are left that every hand counts."
-	if sim.is_food_critical():
-		score -= 0.3
-		reason = "The store is nearly empty."
+	score += 0.35 if needs_hands else 0.0
+	score -= 0.3 if is_hungry else 0.0
 	score += sim.rng.randf_range(-VillageCouncil.MISJUDGEMENT, VillageCouncil.MISJUDGEMENT)
-	var is_welcome: bool = score >= WELCOME_FROM
-	if is_welcome and sim.is_food_critical():
-		reason = "They are desperate for more hands."
-	elif not is_welcome and not sim.is_food_critical():
-		reason = "People fear for their own food."
+	var reason: String = "There is food enough to share."
+	if score < WELCOME_FROM:
+		reason = "The store is nearly empty." if is_hungry else "People fear for their own food."
+	elif needs_hands:
+		reason = "So few people are left that every hand counts."
+	elif sim.get_store_fullness() < 0.5:
+		reason = "They share what little there is."
 	return VillageChoice.new(null, reason, score)
 
 
@@ -195,9 +193,9 @@ func _settle(sim: Simulation, reason: String) -> void:
 	sim.note_population()
 	TradePlanner.update(sim)
 	var where: String = "among the ruins of %s" % old_name if is_same_place else (
-			"at a new place, away from the ruins of %s" % old_name)
-	_tell(sim, "%d travellers found %s %s. %s" % [
-		settlers.size(), sim.get_village_name(), where, reason], place)
+			"away from the ruins of %s" % old_name)
+	_tell(sim, "The travellers settle %s and call their village %s. %s" % [
+		where, sim.get_village_name(), reason], place)
 
 
 ## They leave with tools, food and what they can pull out of the ruins.

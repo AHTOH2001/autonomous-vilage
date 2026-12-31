@@ -2,6 +2,8 @@ class_name InspectorText
 extends RefCounted
 ## Describes a villager, building or tree in words, including why it does what it does.
 
+const TRAVELLERS_AT_VILLAGE_HINT: String = "The village decides for itself whether strangers may stay. A full store helps them, and so does a small village that needs hands."
+const TRAVELLERS_AT_RUINS_HINT: String = "They may settle here, settle nearby or take what they can carry. Berries and useful ruins tempt them to stay. Many graves frighten the superstitious."
 const BUSH_HINT: String = "Foragers pick berries in summer and autumn. A picked bush needs three seasons to recover, less if you send rain."
 ## More would not fit in the window.
 const OPTIONS_SHOWN: int = 4
@@ -177,12 +179,17 @@ static func _describe_working_life(villager: Villager) -> Array[String]:
 	return lines
 
 
-static func _describe_traveller(sim: Simulation, villager: Villager) -> String:
-	return "[b]%s[/b], %d\nTraveller, %s by trade\n\n%s\n\nThe village decides for itself whether strangers may stay. A small village or a full store helps them." % [
-		villager.name, villager.get_age(sim.tick), villager.get_job_name().to_lower(),
-		sim.newcomers.band.reason] if villager.job != Villager.Job.CHILD else (
-			"[b]%s[/b], %d\nA child who travels with their parents\n\n%s" % [
-				villager.name, villager.get_age(sim.tick), sim.newcomers.band.reason])
+static func _describe_traveller(sim: Simulation, traveller: Villager) -> String:
+	var trade: String = "A child on the road with their parents"
+	if traveller.job != Villager.Job.CHILD:
+		trade = "Traveller, %s by trade" % traveller.get_job_name().to_lower()
+	var hint: String = TRAVELLERS_AT_VILLAGE_HINT
+	if sim.newcomers.band.state == Band.State.LEAVING:
+		hint = "They leave the way they came."
+	elif sim.is_abandoned():
+		hint = TRAVELLERS_AT_RUINS_HINT
+	return "[b]%s[/b], %d\n%s\n\n%s\n\n%s" % [traveller.name, traveller.get_age(sim.tick),
+			trade, sim.newcomers.band.reason, hint]
 
 
 static func _describe_hunger(villager: Villager) -> String:

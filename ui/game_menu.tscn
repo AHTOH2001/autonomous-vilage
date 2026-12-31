@@ -2,6 +2,13 @@
 
 [ext_resource type="Script" path="res://ui/game_menu.gd" id="1"]
 
+[sub_resource type="StyleBoxFlat" id="background"]
+bg_color = Color(0.13, 0.14, 0.13, 1)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
 [node name="GameMenu" type="CanvasLayer"]
 process_mode = 3
 layer = 2
@@ -21,6 +28,7 @@ anchor_bottom = 1.0
 [node name="Panel" type="PanelContainer" parent="Center"]
 layout_mode = 2
 custom_minimum_size = Vector2(960, 560)
+theme_override_styles/panel = SubResource("background")
 
 
 [node name="Margin" type="MarginContainer" parent="Center/Panel"]
@@ -134,6 +142,7 @@ layout_mode = 2
 unique_name_in_owner = true
 size_flags_vertical = 3
 bbcode_enabled = true
+scroll_following = true
 
 
 [node name="CloseButton" type="Button" parent="Center/Panel/Margin/Columns/Right"]

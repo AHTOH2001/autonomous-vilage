@@ -595,6 +595,9 @@ func _test_newcomers_bring_a_dead_village_back() -> void:
 		var sim: Simulation = _create_dead_village(seed_number)
 		while sim.is_abandoned() and sim.tick < Calendar.TICKS_PER_YEAR * 25:
 			sim.step()
+		for index: int in Calendar.TICKS_PER_SEASON:
+			sim.step()
+		_check(sim.character.changes == 0, "a new village does not inherit old grief")
 		for index: int in Calendar.TICKS_PER_YEAR * 2:
 			sim.step()
 			if index % 50 == 0:

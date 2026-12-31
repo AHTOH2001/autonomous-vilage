@@ -2,6 +2,8 @@ class_name VillagePlanner
 extends RefCounted
 ## Carries out what the council decides: starts buildings, lays fields and gives out homes.
 
+## Foundations of an earlier village further from the store are not worth the daily walk.
+const REBUILD_RADIUS: float = 13.0
 const BUILDING_RADIUS: int = 15
 const FIELD_RADIUS: int = 22
 ## How strongly taste, rather than distance, decides where a building goes.
@@ -45,8 +47,7 @@ static func update(sim: Simulation) -> void:
 static func _start_building(sim: Simulation, definition: BuildingDefinition) -> bool:
 	var name: String = definition.display_name.to_lower()
 	for building: Building in sim.buildings:
-		if (building.is_ruin and building.definition == definition
-				and Vector2(building.origin).distance_to(Vector2(sim.storehouse.origin)) <= FIELD_RADIUS):
+		if building.is_ruin and building.definition == definition and _is_worth_rebuilding(sim, building):
 			building.start_rebuilding()
 			sim.log_event("The village rebuilds a fallen %s." % name)
 			return true
@@ -122,3 +123,8 @@ static func _find_site(sim: Simulation, size: Vector2i, radius: int) -> Vector2i
 				best_score = score
 				best = origin
 	return best
+
+
+static func _is_worth_rebuilding(sim: Simulation, ruin: Building) -> bool:
+	var distance: float = Vector2(ruin.origin).distance_to(Vector2(sim.storehouse.origin))
+	return not ruin.is_former or distance <= REBUILD_RADIUS

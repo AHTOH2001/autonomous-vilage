@@ -17,4 +17,4 @@ func describe() -> String:
 	return "%s, year %d, %s    %02d.%02d. %02d:%02d%s" % [
 		village, year, "empty" if people == 0 else "%d people" % people,
 		when["day"], when["month"], when["hour"], when["minute"],
-		"    (automatic)" if is_automatic else ""]
+		"    (auto)" if is_automatic else ""]

@@ -125,6 +125,7 @@ func step() -> void:
 	spirit.recover()
 	dangers.step(self)
 	newcomers.step(self)
+	note_population()
 	_grow_crops()
 	_wear_down_buildings()
 	_spread_forest()
@@ -154,6 +155,10 @@ func found_village(origin: Vector2i) -> void:
 	council.clear()
 	next_council_tick = tick
 	grain_loss = 0.0
+	plots_sown = 0
+	plots_lost = 0
+	# They do not grieve for people they never met.
+	_untimely_deaths = 0
 	graveyard = Vector2i(-1, -1)
 	if origin == storehouse.origin:
 		if storehouse.is_ruin:
@@ -164,8 +169,10 @@ func found_village(origin: Vector2i) -> void:
 		storehouse.stage = STOREHOUSE.get_stage_count()
 		buildings.append(storehouse)
 		grid.block(storehouse.get_rect())
-	for building: Building in buildings:
+	for building: Building in buildings.duplicate():
 		building.is_former = building.is_ruin
+		if building.is_ruin:
+			clear_ruin_if_empty(building)
 	village_goal = "Settle in"
 	village_reason = "They have only just arrived."
 
