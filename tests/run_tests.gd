@@ -25,6 +25,12 @@ func _init() -> void:
 	_test_hard_times_change_the_village()
 	_test_a_trade_ends_with_its_workplace()
 	_test_villages_build_in_different_orders()
+	_test_powers_cost_strength()
+	_test_rain_helps_only_when_it_is_dry()
+	_test_each_power_changes_the_land()
+	_test_people_judge_the_spirit()
+	_test_an_unseen_spirit_changes_no_minds()
+	_test_same_uses_same_story()
 	print("All tests passed." if _failures == 0 else "%d checks failed." % _failures)
 	quit(mini(_failures, 1))
 
@@ -235,6 +241,120 @@ func _test_villages_build_in_different_orders() -> void:
 		orders[order] = true
 	print("%d different building orders in 6 villages" % orders.size())
 	_check(orders.size() >= 3, "villages choose differently")
+
+
+func _test_powers_cost_strength() -> void:
+	var sim: Simulation = Simulation.new(3)
+	var rain: PowerDefinition = Spirit.POWERS[0]
+	var center: Vector2i = sim.storehouse.get_door_cell()
+	_check(sim.spirit.use_power(sim, rain, center), "a power works with enough strength")
+	_check(is_equal_approx(sim.spirit.strength, Spirit.STARTING_STRENGTH - rain.cost), "it costs strength")
+	sim.spirit.strength = rain.cost - 1.0
+	_check(not sim.spirit.use_power(sim, rain, center), "a weak spirit can do nothing")
+	sim.step()
+	_check(sim.spirit.strength > rain.cost - 1.0, "strength comes back")
+	sim.spirit.strength = Spirit.MAX_STRENGTH
+	_check(not sim.spirit.use_power(sim, rain, Vector2i(-5, -5)), "powers stay on the map")
+	sim.tick = Calendar.TICKS_PER_SEASON * 3
+	_check(not sim.spirit.use_power(sim, rain, center), "it cannot rain in winter")
+
+
+func _test_rain_helps_only_when_it_is_dry() -> void:
+	var meals: Dictionary[float, Array] = {}
+	for moisture: float in [-2.0, 3.0]:
+		meals[moisture] = [_grow_one_plot(moisture, false), _grow_one_plot(moisture, true)]
+	print("average meals per plot without and with rain: dry year %s, wet year %s" % [
+		meals[-2.0], meals[3.0]])
+	_check(meals[-2.0][1] > meals[-2.0][0] + 0.4, "rain helps in a dry year")
+	_check(meals[3.0][1] < meals[3.0][0] - 0.2, "rain hurts in a wet year")
+
+
+## Grows a well tended field and returns what one plot would give before rounding.
+func _grow_one_plot(moisture: float, has_rain: bool) -> float:
+	var sim: Simulation = Simulation.new(3)
+	sim.villagers.clear()
+	sim.moisture = moisture
+	sim.lay_field(sim.storehouse.origin + Vector2i(6, 6))
+	var plot: CropPlot = sim.fields[0].plots[5]
+	plot.sow()
+	if has_rain:
+		sim.spirit.use_power(sim, Spirit.POWERS[0], plot.cell)
+	while plot.stage == CropPlot.Stage.GROWING:
+		plot.pull_weeds()
+		sim.spirit.act_on_fields(sim)
+		plot.grow(moisture, 1.0)
+		sim.tick += 1
+	return CropPlot.get_meals(plot.get_average_moisture())
+
+
+func _test_each_power_changes_the_land() -> void:
+	var sim: Simulation = Simulation.new(3)
+	sim.lay_field(sim.storehouse.origin + Vector2i(6, 6))
+	var field: Field = sim.fields[0]
+	var center: Vector2i = field.plots[5].cell
+	for plot: CropPlot in field.plots:
+		plot.sow()
+	sim.spirit.strength = Spirit.MAX_STRENGTH
+	var usual: int = sim.get_plot_meals(field.plots[5])
+	sim.spirit.use_power(sim, Spirit.POWERS[1], center)
+	_check(sim.get_plot_meals(field.plots[5]) > usual, "rich soil gives a bigger harvest")
+	sim.spirit.use_power(sim, Spirit.POWERS[4], center)
+	_check(field.plots[5].stage == CropPlot.Stage.BARE, "blight kills crops")
+	_check(not sim.rich_soil.has(center), "blight spoils rich soil")
+	sim.spirit.strength = Spirit.MAX_STRENGTH
+	var trees: int = sim.trees.size()
+	sim.spirit.use_power(sim, Spirit.POWERS[2], sim.storehouse.origin + Vector2i(-9, 0))
+	_check(sim.trees.size() > trees, "a forest grows")
+	sim.spirit.use_power(sim, Spirit.POWERS[3], center)
+	for index: int in 200:
+		sim.spirit.act_on_fields(sim)
+	_check(field.plots[5].water < -2.0, "drought dries the soil")
+
+
+## The same villages with a kind, a cruel and an absent spirit.
+func _test_people_judge_the_spirit() -> void:
+	var opinions: Dictionary[String, float] = {"kind": 0.0, "cruel": 0.0}
+	var shrines: int = 0
+	for style: String in opinions:
+		for seed_number: int in [3, 5, 7]:
+			var sim: Simulation = Simulation.new(seed_number)
+			while sim.tick < Calendar.TICKS_PER_YEAR * 5 and not sim.is_abandoned():
+				SamplePlayer.act(sim, style)
+				sim.step()
+				if sim.tick % 50 == 0:
+					_check_world_is_consistent(sim)
+			opinions[style] += Faith.get_opinion(sim) / 3.0
+			shrines += 1 if sim.has_building(VillageCouncil.SHRINE) else 0
+	print("opinion of a kind spirit %.2f, of a cruel one %.2f, shrines in %d of 6 villages" % [
+		opinions["kind"], opinions["cruel"], shrines])
+	_check(opinions["kind"] > 0.1, "people come to like a kind spirit")
+	_check(opinions["cruel"] < -0.1, "people come to fear a cruel spirit")
+	_check(shrines > 0, "belief leads some villages to build a shrine")
+
+
+func _test_an_unseen_spirit_changes_no_minds() -> void:
+	var sim: Simulation = Simulation.new(3)
+	for index: int in Calendar.TICKS_PER_YEAR * 2:
+		sim.step()
+	_check(Faith.get_awe(sim) == 0.0, "nobody believes in a spirit that does nothing")
+	_check(not sim.has_building(VillageCouncil.SHRINE), "nobody builds a shrine without a reason")
+
+
+func _test_same_uses_same_story() -> void:
+	var first: Simulation = Simulation.new(5)
+	while first.tick < Calendar.TICKS_PER_YEAR * 3:
+		SamplePlayer.act(first, "kind")
+		first.step()
+	_check(first.spirit.uses.size() > 0, "the sample player used powers")
+	var second: Simulation = Simulation.new(5)
+	var next: int = 0
+	while second.tick < first.tick:
+		while next < first.spirit.uses.size() and first.spirit.uses[next].start_tick == second.tick:
+			var use: PowerUse = first.spirit.uses[next]
+			second.spirit.use_power(second, use.definition, use.cell)
+			next += 1
+		second.step()
+	_check(first.get_fingerprint() == second.get_fingerprint(), "the same uses give the same story")
 
 
 func _keep_mature_trees(sim: Simulation, amount: int) -> void:
