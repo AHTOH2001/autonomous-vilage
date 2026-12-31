@@ -1,0 +1,31 @@
+extends SceneTree
+## Runs many villages without a screen and reports how long they last and why people die.
+## godot --headless --path . --script res://tests/survey.gd -- [years] [first seed] [last seed]
+
+
+func _init() -> void:
+	var arguments: PackedStringArray = OS.get_cmdline_user_args()
+	var years: int = arguments[0].to_int() if arguments.size() > 0 else 60
+	var first: int = arguments[1].to_int() if arguments.size() > 1 else 1
+	var last: int = arguments[2].to_int() if arguments.size() > 2 else 10
+	for seed_number: int in range(first, last + 1):
+		_run(seed_number, years)
+	quit()
+
+
+func _run(seed_number: int, years: int) -> void:
+	var sim: Simulation = Simulation.new(seed_number)
+	var population: Array[int] = []
+	var peak: int = 0
+	var first_hunger: String = "never"
+	while sim.tick < years * Calendar.TICKS_PER_YEAR and not sim.is_abandoned():
+		if sim.tick % (Calendar.TICKS_PER_YEAR * 5) == 0:
+			population.append(sim.villagers.size())
+		sim.step()
+		if first_hunger == "never" and sim.deaths.has("hunger"):
+			first_hunger = "year %d" % Calendar.get_year(sim.tick)
+		peak = maxi(peak, sim.villagers.size())
+	var ending: String = "alive" if not sim.is_abandoned() else (
+			"gone in year %d" % Calendar.get_year(sim.tick))
+	print("seed %d: %s, people every 5 years %s, peak %d, born %d, deaths %s, first starved %s, fields %d" % [
+		seed_number, ending, population, peak, sim.births, sim.deaths, first_hunger, sim.fields.size()])
