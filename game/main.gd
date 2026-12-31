@@ -1,0 +1,73 @@
+extends Node
+## Runs the clock and connects the simulation, the view and the panels.
+
+const SPEEDS: Array[float] = [0.0, 1.0, 3.0, 10.0]
+## Caps the work in one frame, so a slow computer slows down instead of freezing.
+const MAX_TICKS_PER_FRAME: int = 20
+
+var _sim: Simulation
+var _speed_index: int = 1
+var _speed_before_pause: int = 1
+var _pending_ticks: float = 0.0
+
+@onready var _world_view: WorldView = %WorldView
+@onready var _camera: CameraRig = %CameraRig
+@onready var _hud: Hud = %Hud
+
+
+func _ready() -> void:
+	_hud.speed_chosen.connect(_set_speed)
+	_hud.new_run_requested.connect(_on_new_run_requested)
+	_set_speed(1)
+	_start_run(_get_random_seed())
+
+
+func _process(delta: float) -> void:
+	_pending_ticks += delta * Simulation.TICKS_PER_SECOND * SPEEDS[_speed_index]
+	_pending_ticks = minf(_pending_ticks, MAX_TICKS_PER_FRAME)
+	while _pending_ticks >= 1.0:
+		_sim.step()
+		_pending_ticks -= 1.0
+	_world_view.refresh(_pending_ticks)
+	_hud.update_from(_sim, _world_view.selected)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed(&"pause"):
+		_set_speed(_speed_before_pause if _speed_index == 0 else 0)
+	elif event.is_action_pressed(&"speed_normal"):
+		_set_speed(1)
+	elif event.is_action_pressed(&"speed_fast"):
+		_set_speed(2)
+	elif event.is_action_pressed(&"speed_fastest"):
+		_set_speed(3)
+	elif event.is_action_pressed(&"select"):
+		_world_view.selected = _world_view.find_at(_world_view.get_global_mouse_position())
+
+
+func _start_run(run_seed: int) -> void:
+	_sim = Simulation.new(run_seed)
+	_pending_ticks = 0.0
+	_world_view.show_simulation(_sim)
+	_camera.set_bounds(_world_view.get_world_rect())
+	_camera.position = WorldView.get_cell_center(Vector2(_sim.storehouse.get_door_cell()))
+	_hud.show_seed(run_seed)
+
+
+func _set_speed(index: int) -> void:
+	if index == 0 and _speed_index != 0:
+		_speed_before_pause = _speed_index
+	_speed_index = index
+	_hud.show_speed(index)
+
+
+func _on_new_run_requested(seed_text: String) -> void:
+	if seed_text.is_empty():
+		_start_run(_get_random_seed())
+	else:
+		# Words work as seeds too.
+		_start_run(seed_text.to_int() if seed_text.is_valid_int() else seed_text.hash())
+
+
+func _get_random_seed() -> int:
+	return randi_range(1, 999_999)

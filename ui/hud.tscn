@@ -1,0 +1,141 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://ui/hud.gd" id="1"]
+
+[sub_resource type="ButtonGroup" id="speed"]
+
+[node name="Hud" type="CanvasLayer"]
+script = ExtResource("1")
+
+[node name="Layout" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="TopBar" type="PanelContainer" parent="Layout"]
+layout_mode = 1
+anchors_preset = 10
+anchor_right = 1.0
+
+[node name="Margin" type="MarginContainer" parent="Layout/TopBar"]
+layout_mode = 2
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_top = 6
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_bottom = 6
+
+[node name="Row" type="HBoxContainer" parent="Layout/TopBar/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Pause" type="Button" parent="Layout/TopBar/Margin/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+toggle_mode = true
+button_group = SubResource("speed")
+text = "Pause"
+
+[node name="Normal" type="Button" parent="Layout/TopBar/Margin/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+toggle_mode = true
+button_group = SubResource("speed")
+text = "1x"
+
+[node name="Fast" type="Button" parent="Layout/TopBar/Margin/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+toggle_mode = true
+button_group = SubResource("speed")
+text = "3x"
+
+[node name="Fastest" type="Button" parent="Layout/TopBar/Margin/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+toggle_mode = true
+button_group = SubResource("speed")
+text = "10x"
+
+[node name="Status" type="Label" parent="Layout/TopBar/Margin/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+horizontal_alignment = 1
+
+[node name="SeedLabel" type="Label" parent="Layout/TopBar/Margin/Row"]
+layout_mode = 2
+text = "Seed"
+
+[node name="SeedEdit" type="LineEdit" parent="Layout/TopBar/Margin/Row"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(120, 0)
+layout_mode = 2
+max_length = 12
+
+[node name="ReplayButton" type="Button" parent="Layout/TopBar/Margin/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+text = "Start this seed"
+
+[node name="RandomButton" type="Button" parent="Layout/TopBar/Margin/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+text = "New random run"
+
+[node name="InspectorPanel" type="PanelContainer" parent="Layout"]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -292.0
+offset_top = 60.0
+offset_right = -12.0
+offset_bottom = 60.0
+grow_horizontal = 0
+
+[node name="Margin" type="MarginContainer" parent="Layout/InspectorPanel"]
+layout_mode = 2
+theme_override_constants/margin_left = 14
+theme_override_constants/margin_top = 12
+theme_override_constants/margin_right = 14
+theme_override_constants/margin_bottom = 12
+
+[node name="Inspector" type="RichTextLabel" parent="Layout/InspectorPanel/Margin"]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 2
+bbcode_enabled = true
+fit_content = true
+scroll_active = false
+
+[node name="HistoryPanel" type="PanelContainer" parent="Layout"]
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 12.0
+offset_top = -12.0
+offset_right = 372.0
+offset_bottom = -12.0
+grow_vertical = 0
+mouse_filter = 2
+
+[node name="Margin" type="MarginContainer" parent="Layout/HistoryPanel"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_top = 8
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_bottom = 8
+
+[node name="History" type="Label" parent="Layout/HistoryPanel/Margin"]
+unique_name_in_owner = true
+layout_mode = 2
