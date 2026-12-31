@@ -10,6 +10,8 @@ static func describe(sim: Simulation, subject: RefCounted) -> String:
 		return _describe_building(sim, subject)
 	if subject is ForestTree:
 		return _describe_tree(sim, subject)
+	if subject is Rock:
+		return _describe_rock(subject)
 	if subject is BerryBush:
 		return _describe_bush(sim, subject)
 	if subject is Field:
@@ -24,23 +26,45 @@ static func _describe_village(sim: Simulation) -> String:
 	if sim.is_abandoned():
 		lines.append("Empty since year %d" % sim.graves.back().year)
 	else:
-		var jobs: Dictionary[Villager.Job, int] = {}
-		for villager: Villager in sim.villagers:
-			jobs[villager.job] = jobs.get(villager.job, 0) + 1
-		for job: Villager.Job in Villager.JOB_NAMES:
-			if jobs.has(job):
-				lines.append("%s  %d" % [Villager.JOB_NAMES[job], jobs[job]])
-		lines.append("\nThey think one field feeds %d people." % roundi(sim.believed_people_per_field))
-	lines.append_array([
-		"",
-		"[b]Goal[/b]\n%s" % sim.village_goal,
-		"[b]Why[/b]\n%s" % sim.village_reason,
-		"",
-		"%d born, %d buried" % [sim.births, sim.graves.size()],
-		"",
-		"[color=#ffffff90]Click a person, building, field, bush or tree to look closer.[/color]",
-	])
+		lines.append(_describe_trades(sim))
+		lines.append(_describe_character(sim))
+	lines.append("\n[b]Goal[/b]\n%s" % sim.village_goal)
+	lines.append("[b]Why[/b]\n%s" % sim.village_reason)
+	if sim.council.size() > 1 and not sim.is_abandoned():
+		lines.append("\n[b]What they weighed up[/b]")
+		for choice: VillageCouncil.Choice in sim.council:
+			lines.append("%d  %s" % [roundi(choice.score * 100.0), choice.label])
+	lines.append("\n%d born, %d buried" % [sim.births, sim.graves.size()])
+	if sim.followed_parent + sim.chose_own_way > 0:
+		lines.append("%d took up a parent's trade, %d did not" % [
+			sim.followed_parent, sim.chose_own_way])
 	return "\n".join(lines)
+
+
+static func _describe_trades(sim: Simulation) -> String:
+	var counts: Array[String] = []
+	for job: Villager.Job in Villager.JOB_NAMES:
+		var count: int = 0
+		for villager: Villager in sim.villagers:
+			count += 1 if villager.job == job else 0
+		if count > 0:
+			counts.append("%s %d" % [Villager.JOB_NAMES[job], count])
+	return ", ".join(counts)
+
+
+static func _describe_character(sim: Simulation) -> String:
+	var character: VillageCharacter = sim.character
+	var mood: String = "content"
+	if sim.is_food_critical():
+		mood = "afraid of hunger"
+	elif character.unrest > 0.6:
+		mood = "close to changing its ways"
+	elif character.unrest > 0.2:
+		mood = "uneasy"
+	var family: String = "strong" if character.tradition > 0.75 else "weak"
+	return "\n[b]Character[/b]\nCares most about %s\nThe mood is %s\nFamily tradition is %s\nThinks one field feeds %d people" % [
+		VillageCharacter.VALUE_NAMES[character.get_top_value()], mood, family,
+		roundi(sim.believed_people_per_field)]
 
 
 static func _describe_villager(sim: Simulation, villager: Villager) -> String:
@@ -57,6 +81,8 @@ static func _describe_villager(sim: Simulation, villager: Villager) -> String:
 		lines.append("Child of %s and %s" % [villager.parents[0].name, villager.parents[1].name])
 	if villager.home == null:
 		lines.append("Has no home")
+	if villager.job != Villager.Job.CHILD:
+		lines.append_array(_describe_working_life(villager))
 	if villager.task != null:
 		lines.append_array([
 			"",
@@ -73,7 +99,7 @@ static func _describe_villager(sim: Simulation, villager: Villager) -> String:
 static func _describe_job(sim: Simulation, villager: Villager) -> String:
 	if villager.job == Villager.Job.CHILD:
 		return "Child"
-	var skill: float = villager.get_efficiency(villager.job, sim.tick)
+	var skill: float = villager.get_skill(sim.tick)
 	var level: String = "Skilled" if skill >= 1.0 else "New"
 	var attitude: String = "rarely helps others"
 	if villager.helpfulness > 0.22:
@@ -83,10 +109,31 @@ static func _describe_job(sim: Simulation, villager: Villager) -> String:
 	return "%s %s, %s" % [level, Villager.JOB_NAMES[villager.job].to_lower(), attitude]
 
 
+static func _describe_working_life(villager: Villager) -> Array[String]:
+	var lines: Array[String] = ["\n[b]Why this trade[/b]\n%s" % villager.job_reason]
+	if not villager.parents.is_empty():
+		var hardship: float = TradePlanner.get_hardship(villager)
+		if hardship > 0.5:
+			lines.append("Grew up hungry")
+		elif hardship > 0.1:
+			lines.append("Knew some hunger as a child")
+		else:
+			lines.append("Grew up well fed")
+	if villager.workplace != null:
+		lines.append("Works at the %s" % villager.workplace.definition.display_name.to_lower())
+	lines.append("Has a good tool" if villager.tool_life > 0.0 else "Has no good tool")
+	return lines
+
+
 static func _describe_hunger(villager: Villager) -> String:
 	if villager.is_starving():
 		return "[color=#ff8080]starving[/color]"
 	return "hungry" if villager.is_hungry() else "well fed"
+
+
+static func _describe_rock(rock: Rock) -> String:
+	return "[b]%s[/b]\n%d pieces left. It does not grow back." % [
+		"Ore" if rock.yields == Item.Kind.ORE else "Rock", rock.pieces_left]
 
 
 static func _describe_bush(sim: Simulation, bush: BerryBush) -> String:
@@ -116,8 +163,9 @@ static func _describe_building(sim: Simulation, building: Building) -> String:
 	if building == sim.storehouse:
 		lines.append("Condition %d%%" % roundi(building.condition * 100.0))
 		lines.append("%d meals in store" % sim.larder.size())
-		lines.append("%d logs in store" % sim.count_logs(Item.Place.STORED))
-		lines.append("%d logs still lying in the forest" % sim.count_logs(Item.Place.GROUND))
+		for kind: Item.Kind in [Item.Kind.LOG, Item.Kind.STONE, Item.Kind.ORE, Item.Kind.TOOL]:
+			lines.append("%d %s in store" % [
+				sim.count_placed(kind, Item.Place.STORED), Item.KIND_NAMES[kind]])
 		return "\n".join(lines)
 	if building.is_ruin:
 		return lines[0] + "\nIn ruins"
@@ -136,13 +184,23 @@ static func _describe_building(sim: Simulation, building: Building) -> String:
 		if building.can_be_worked_on():
 			lines.append("%d%% done" % roundi(building.get_stage_progress() * 100.0))
 		else:
-			lines.append("Waiting for %d logs" % building.get_missing_logs())
-	var sources: Dictionary[int, bool] = {}
-	for timber: Item in building.logs:
-		sources[timber.source_id] = true
+			lines.append("Waiting for materials")
+	var workers: Array[String] = []
+	for villager: Villager in sim.villagers:
+		if villager.workplace == building:
+			workers.append(villager.name)
+	if not workers.is_empty():
+		lines.append("Workplace of %s" % ", ".join(workers))
 	lines.append("")
-	lines.append("%d of %d logs" % [building.logs.size(), building.definition.get_total_logs()])
-	lines.append("From %d different trees" % sources.size())
+	for kind: Item.Kind in Building.MATERIALS:
+		if building.definition.get_total(kind) > 0:
+			lines.append("%d of %d %s" % [building.count_materials(kind),
+				building.definition.get_total(kind), Item.KIND_NAMES[kind]])
+	var sources: Dictionary[int, bool] = {}
+	for item: Item in building.materials:
+		if item.kind == Item.Kind.LOG:
+			sources[item.source_id] = true
+	lines.append("Wood from %d different trees" % sources.size())
 	return "\n".join(lines)
 
 
