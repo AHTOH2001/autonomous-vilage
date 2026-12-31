@@ -8,6 +8,7 @@ const SETTLERS: int = 8
 const STARTING_MEALS: int = 34
 const LOGS_PER_TREE: int = 3
 const PLAN_INTERVAL: int = 20
+const WEAR_INTERVAL: int = 50
 ## Chance each tick that one random tree tries to seed a neighbour.
 const SEEDING_CHANCE: float = 0.012
 ## The village tries to store this many meals for each person.
@@ -46,6 +47,14 @@ var village_reason: String = ""
 var next_site_search_tick: int = 0
 var history: Array[String] = []
 var births: int = 0
+## How many adults there are in each trade.
+var workers: Dictionary[Villager.Job, int] = {}
+## Plots sown this year, and how many of those were lost to weeds, neglect or snow.
+var plots_sown: int = 0
+var plots_lost: int = 0
+## Share of the last harvest that was lost.
+var grain_loss: float = 0.0
+var logs_used_up: int = 0
 var deaths: Dictionary[String, int] = {}
 var _next_id: int = 0
 
@@ -77,6 +86,7 @@ func step() -> void:
 		else:
 			VillagerBody.act(self, villager)
 	_grow_crops()
+	_wear_down_buildings()
 	_spread_forest()
 	tick += 1
 
@@ -123,6 +133,20 @@ func use_log(item: Item, building: Building) -> void:
 	item.claimed_by = -1
 	building.logs.append(item)
 	items.erase(item)
+
+
+## Spends a log on a repair. It does not come back.
+func use_up_log(item: Item) -> void:
+	items.erase(item)
+	logs_used_up += 1
+
+
+## An unclaimed log in the store, or null.
+func find_stored_log() -> Item:
+	for item: Item in items:
+		if item.place == Item.Place.STORED and item.is_free():
+			return item
+	return null
 
 
 func count_logs(place: Item.Place) -> int:
@@ -189,6 +213,26 @@ func find_plot(from: Vector2i, stage: CropPlot.Stage) -> CropPlot:
 	return nearest
 
 
+## The weediest unclaimed plot, or null. Nearness settles close calls.
+func find_weedy_plot(from: Vector2i) -> CropPlot:
+	var best: CropPlot = null
+	var best_score: float = -INF
+	for field: Field in fields:
+		for plot: CropPlot in field.plots:
+			if not plot.is_weedy() or not plot.is_free():
+				continue
+			var score: float = plot.weeds - Vector2(from).distance_to(Vector2(plot.cell)) * 0.03
+			if score > best_score:
+				best_score = score
+				best = plot
+	return best
+
+
+## True when the village sowed more than its farmers could look after.
+func lost_much_grain() -> bool:
+	return grain_loss > 0.2
+
+
 func cut_plot(plot: CropPlot) -> Array[Item]:
 	plot.clear()
 	return _create_food(Item.Kind.GRAIN, plot.id, plot.cell, meals_per_plot)
@@ -239,6 +283,19 @@ func is_food_critical() -> bool:
 # --- People and buildings ---
 
 
+func count_workers() -> void:
+	workers.clear()
+	for villager: Villager in villagers:
+		workers[villager.job] = workers.get(villager.job, 0) + 1
+
+
+func is_empty_home(building: Building) -> bool:
+	for villager: Villager in villagers:
+		if villager.home == building:
+			return false
+	return true
+
+
 func get_adults() -> Array[Villager]:
 	return villagers.filter(func(villager: Villager) -> bool: return villager.is_adult(tick))
 
@@ -247,6 +304,7 @@ func get_adults() -> Array[Villager]:
 func bury(villager: Villager, cause: String) -> void:
 	VillagerBody.abandon(villager)
 	villagers.erase(villager)
+	count_workers()
 	if villager.partner != null:
 		villager.partner.partner = null
 	deaths[cause] = deaths.get(cause, 0) + 1
@@ -268,6 +326,7 @@ func has_room(home: Building) -> bool:
 
 func place_building(definition: BuildingDefinition, origin: Vector2i) -> void:
 	var building: Building = Building.new(take_id(), definition, origin)
+	building.wear_rate = rng.randf_range(0.8, 1.3)
 	buildings.append(building)
 	grid.block(building.get_rect())
 
@@ -328,7 +387,7 @@ func get_fingerprint() -> int:
 	for tree: ForestTree in trees.values():
 		parts.append_array([tree.id, tree.cell, tree.planted_tick, tree.felled_tick])
 	for building: Building in buildings:
-		parts.append_array([building.origin, building.stage, building.work_done])
+		parts.append_array([building.origin, building.stage, building.work_done, building.condition])
 	for item: Item in items + larder:
 		parts.append_array([item.kind, item.source_id, item.place, item.cell])
 	return parts.hash()
@@ -341,7 +400,14 @@ func _start_season() -> void:
 		Calendar.Season.WINTER:
 			for field: Field in fields:
 				for plot: CropPlot in field.plots:
+					if plot.stage != CropPlot.Stage.BARE:
+						plots_lost += 1
 					plot.clear()
+			grain_loss = float(plots_lost) / maxi(plots_sown, 1)
+			if lost_much_grain():
+				log_event("%d of %d sown plots were lost." % [plots_lost, plots_sown])
+			plots_sown = 0
+			plots_lost = 0
 	_spoil_food()
 	if is_abandoned():
 		return
@@ -359,7 +425,7 @@ func _choose_weather() -> void:
 		meals_per_plot = 1
 	elif rain > 1.2:
 		weather = "Wet and cold"
-		crop_growth = 0.65
+		crop_growth = 0.8
 		meals_per_plot = 2
 	elif rain > 0.4:
 		weather = "Mild"
@@ -376,7 +442,31 @@ func _grow_crops() -> void:
 		return
 	for field: Field in fields:
 		for plot: CropPlot in field.plots:
-			plot.grow(crop_growth)
+			# Weeds do not spread evenly, so every plot needs care at a different time.
+			var weed_rate: float = 0.7 + plot.id % 7 * 0.1
+			if plot.grow(crop_growth, weed_rate):
+				plots_lost += 1
+
+
+func _wear_down_buildings() -> void:
+	if tick % WEAR_INTERVAL != 0:
+		return
+	for building: Building in buildings:
+		if not building.is_complete():
+			continue
+		var is_neglected: bool = is_abandoned() or (
+				building.definition.residents > 0 and is_empty_home(building))
+		building.wear_down(WEAR_INTERVAL, is_neglected)
+		if building.condition <= 0.0 and building != storehouse:
+			_collapse(building)
+
+
+func _collapse(building: Building) -> void:
+	logs_used_up += building.collapse().size()
+	for villager: Villager in villagers:
+		if villager.home == building:
+			villager.home = null
+	log_event("A neglected %s collapses." % building.definition.display_name.to_lower())
 
 
 func _spoil_food() -> void:

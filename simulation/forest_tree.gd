@@ -13,6 +13,8 @@ var planted_tick: int
 ## How fast this tree grows compared with the average.
 var growth_rate: float
 var felled_tick: int = -1
+## Work already done to fell it. It stays if the woodcutter takes a break.
+var chopped: float = 0.0
 var planted_by_villager: bool = false
 
 

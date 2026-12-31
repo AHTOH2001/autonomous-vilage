@@ -3,8 +3,10 @@ extends RefCounted
 ## Lists what a villager could do now and scores each option. The best score wins.
 
 const DISTANCE_COST: float = 0.01
-## How keen people are on work that is not their own job.
-const HELPING_OUT: float = 0.45
+## Resting beats work that people only half want to do.
+const REST_SCORE: float = 0.2
+## How keen people are to do a trade that nobody in the village has.
+const STEPPING_IN: float = 0.6
 const CHILD_HELP: float = 0.5
 ## How keen everyone is to find food when the store is nearly empty.
 const EMERGENCY: float = 0.9
@@ -12,7 +14,7 @@ const EMERGENCY: float = 0.9
 
 static func decide(sim: Simulation, villager: Villager) -> VillagerTask:
 	var options: Array[VillagerTask] = [
-		VillagerTask.new(VillagerTask.Kind.REST, 0.1, "Rest", "There is nothing useful to do.")
+		VillagerTask.new(VillagerTask.Kind.REST, REST_SCORE, "Rest", "Nothing else is worth the effort right now.")
 	]
 	FoodOptions.add_to(sim, villager, options)
 	if villager.job != Villager.Job.CHILD:
@@ -22,9 +24,13 @@ static func decide(sim: Simulation, villager: Villager) -> VillagerTask:
 	return options[0]
 
 
-## How willing a villager is to do the work of a certain job.
-static func get_will(villager: Villager, job: Villager.Job) -> float:
-	return 1.0 if villager.job == job else HELPING_OUT
+## How willing a villager is to do a certain trade. Most people stick to their own.
+static func get_will(sim: Simulation, villager: Villager, trade: Villager.Job) -> float:
+	if villager.job == trade:
+		return 1.0
+	if sim.workers.get(trade, 0) == 0:
+		return STEPPING_IN
+	return villager.helpfulness
 
 
 static func get_travel_cost(from: Vector2i, to: Vector2i) -> float:

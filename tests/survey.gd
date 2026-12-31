@@ -27,5 +27,9 @@ func _run(seed_number: int, years: int) -> void:
 		peak = maxi(peak, sim.villagers.size())
 	var ending: String = "alive" if not sim.is_abandoned() else (
 			"gone in year %d" % Calendar.get_year(sim.tick))
-	print("seed %d: %s, people every 5 years %s, peak %d, born %d, deaths %s, first starved %s, fields %d" % [
-		seed_number, ending, population, peak, sim.births, sim.deaths, first_hunger, sim.fields.size()])
+	var ruins: int = 0
+	for building: Building in sim.buildings:
+		ruins += 1 if building.is_ruin else 0
+	print("seed %d: %s, people every 5 years %s, peak %d, born %d, deaths %s, first starved %s, fields %d, ruins %d, last grain loss %d%%" % [
+		seed_number, ending, population, peak, sim.births, sim.deaths, first_hunger, sim.fields.size(), ruins,
+		roundi(sim.grain_loss * 100.0)])

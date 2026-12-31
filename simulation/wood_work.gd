@@ -2,9 +2,10 @@ class_name WoodWork
 extends RefCounted
 ## Carries out work with trees, logs and buildings, one tick at a time.
 
-const FELL_TICKS: int = 70
-const FELL_TICKS_WITH_HUT: int = 45
-const PLANT_TICKS: int = 30
+const FELL_TICKS: int = 160
+const FELL_TICKS_WITH_HUT: int = 110
+const PLANT_TICKS: int = 60
+const REPAIR_TICKS: int = 130
 
 
 static func fell_tree(sim: Simulation, villager: Villager) -> void:
@@ -13,7 +14,10 @@ static func fell_tree(sim: Simulation, villager: Villager) -> void:
 		VillagerBody.go_to(sim, villager, tree.cell, true)
 		return
 	var has_hut: bool = sim.count_buildings(VillagePlanner.HUT.id) > 0
-	if VillagerBody.work(sim, villager, FELL_TICKS_WITH_HUT if has_hut else FELL_TICKS):
+	var effort: float = VillagerBody.get_effort(sim, villager)
+	villager.task.ticks_worked += effort
+	tree.chopped += effort
+	if tree.chopped >= (FELL_TICKS_WITH_HUT if has_hut else FELL_TICKS):
 		sim.fell_tree(tree)
 		VillagerBody.finish(villager)
 
@@ -50,13 +54,30 @@ static func build(sim: Simulation, villager: Villager) -> void:
 		VillagerBody.go_to(sim, villager, _get_work_spot(building, villager.id))
 	elif not building.can_be_worked_on():
 		VillagerBody.finish(villager)
-	elif villager.is_hungry() and villager.task.ticks_worked > 0:
-		VillagerBody.finish(villager)
 	else:
-		villager.task.ticks_worked += 1
-		if building.add_work():
+		var effort: float = VillagerBody.get_effort(sim, villager)
+		villager.task.ticks_worked += effort
+		if building.add_work(effort):
 			sim.finish_stage(building)
 			VillagerBody.finish(villager)
+
+
+static func repair(sim: Simulation, villager: Villager) -> void:
+	var building: Building = villager.task.building
+	match villager.task.step:
+		0:
+			VillagerBody.go_to(sim, villager, sim.storehouse.get_door_cell())
+		1:
+			VillagerBody.pick_up(villager, villager.task.claims[0] as Item)
+			VillagerBody.go_to(sim, villager, _get_work_spot(building, villager.id))
+		_:
+			if not building.is_complete():
+				# It collapsed before help arrived.
+				VillagerBody.abandon(villager)
+			elif VillagerBody.work(sim, villager, REPAIR_TICKS):
+				building.mend()
+				sim.use_up_log(villager.carried.pop_back())
+				VillagerBody.finish(villager)
 
 
 ## Builders spread out: each one works at a different corner.

@@ -6,6 +6,7 @@ const SEEDS: Array[int] = [1, 7, 42, 1234, 80085]
 const YEARS: int = 6
 
 var _failures: int = 0
+var _reported: Dictionary[String, bool] = {}
 
 
 func _init() -> void:
@@ -16,6 +17,9 @@ func _init() -> void:
 	_test_hungry_people_eat_from_a_full_store()
 	_test_a_village_without_food_dies_out()
 	_test_children_grow_up_and_work()
+	_test_untended_grain_is_lost()
+	_test_neglected_houses_collapse()
+	_test_people_mostly_do_their_own_trade()
 	print("All tests passed." if _failures == 0 else "%d checks failed." % _failures)
 	quit(mini(_failures, 1))
 
@@ -96,6 +100,53 @@ func _test_children_grow_up_and_work() -> void:
 	_check(child.job != Villager.Job.CHILD, "children take up a job when they grow up")
 
 
+func _test_untended_grain_is_lost() -> void:
+	var weedy: CropPlot = CropPlot.new(1, Vector2i.ZERO)
+	weedy.sow()
+	for index: int in int(CropPlot.TICKS_TO_CHOKE) + 2:
+		weedy.grow(1.0, 1.0)
+	_check(weedy.stage == CropPlot.Stage.BARE, "weeds choke grain that nobody tends")
+	var late: CropPlot = CropPlot.new(2, Vector2i.ZERO)
+	late.sow()
+	while late.stage == CropPlot.Stage.GROWING:
+		late.pull_weeds()
+		late.grow(1.0, 1.0)
+	_check(late.stage == CropPlot.Stage.RIPE, "weeded grain ripens")
+	for index: int in CropPlot.TICKS_TO_WITHER + 1:
+		late.grow(1.0, 1.0)
+	_check(late.stage == CropPlot.Stage.BARE, "ripe grain withers if nobody cuts it")
+
+
+func _test_neglected_houses_collapse() -> void:
+	var sim: Simulation = Simulation.new(7)
+	while sim.count_buildings(&"house") == 0:
+		sim.step()
+	for villager: Villager in sim.villagers.duplicate():
+		sim.bury(villager, "a test")
+	for index: int in Calendar.TICKS_PER_YEAR * 5:
+		sim.step()
+	_check(sim.count_buildings(&"house") == 0, "houses of a dead village fall into ruins")
+	_check_world_is_consistent(sim)
+
+
+func _test_people_mostly_do_their_own_trade() -> void:
+	var own: int = 0
+	var other: int = 0
+	for seed_number: int in [2, 4, 7]:
+		var sim: Simulation = Simulation.new(seed_number)
+		while sim.tick < Calendar.TICKS_PER_YEAR * 5:
+			sim.step()
+			for villager: Villager in sim.villagers:
+				if villager.task == null or villager.job == Villager.Job.CHILD:
+					continue
+				if villager.task.trade == villager.job:
+					own += 1
+				elif villager.task.trade != Villager.Job.CHILD:
+					other += 1
+	print("work in their own trade: %d%%" % (own * 100 / (own + other)))
+	_check(own > other * 3, "people mostly do their own trade")
+
+
 func _keep_mature_trees(sim: Simulation, amount: int) -> void:
 	var kept: Array[ForestTree] = []
 	for tree: ForestTree in sim.trees.values():
@@ -119,7 +170,7 @@ func _check_world_is_consistent(sim: Simulation) -> void:
 		_check(building.logs_on_the_way >= 0 and (building.logs_on_the_way == 0
 				or building.get_missing_logs() >= building.logs_on_the_way),
 				"promised logs match what the site needs")
-	_check(loose_logs + built_logs == sim.felled_tree_ids.size() * Simulation.LOGS_PER_TREE,
+	_check(loose_logs + built_logs + sim.logs_used_up == sim.felled_tree_ids.size() * Simulation.LOGS_PER_TREE,
 			"every log comes from a felled tree")
 	var in_hands: int = 0
 	for villager: Villager in sim.villagers:
@@ -129,6 +180,7 @@ func _check_world_is_consistent(sim: Simulation) -> void:
 
 
 func _check(passed: bool, what: String) -> void:
-	if not passed:
+	if not passed and not _reported.has(what):
+		_reported[what] = true
 		_failures += 1
 		printerr("FAILED: ", what)

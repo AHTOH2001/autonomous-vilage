@@ -32,6 +32,7 @@ static func create_settlers(sim: Simulation, amount: int) -> void:
 		var cell: Vector2i = sim.storehouse.get_door_cell() + Vector2i(index % 4 - 1, index / 4)
 		var settler: Villager = Villager.new(sim.take_id(), pick_name(sim, sex), sex, born, cell)
 		settler.toughness = _pick_toughness(sim)
+		settler.helpfulness = _pick_helpfulness(sim)
 		settler.hunger = sim.rng.randf() * 0.4
 		sim.villagers.append(settler)
 
@@ -58,6 +59,10 @@ static func pick_name(sim: Simulation, sex: Villager.Sex) -> String:
 
 static func _pick_toughness(sim: Simulation) -> float:
 	return sim.rng.randf_range(0.6, 1.7)
+
+
+static func _pick_helpfulness(sim: Simulation) -> float:
+	return sim.rng.randf_range(0.05, 0.26)
 
 
 static func _form_couples(sim: Simulation) -> void:
@@ -107,6 +112,7 @@ static func _give_birth(sim: Simulation, mother: Villager) -> void:
 	var child: Villager = Villager.new(
 			sim.take_id(), pick_name(sim, sex), sex, sim.tick, mother.cell)
 	child.toughness = _pick_toughness(sim)
+	child.helpfulness = _pick_helpfulness(sim)
 	child.parents = [mother, mother.partner]
 	if mother.home != null and sim.has_room(mother.home):
 		child.home = mother.home

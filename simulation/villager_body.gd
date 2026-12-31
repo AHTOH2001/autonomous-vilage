@@ -3,9 +3,13 @@ extends RefCounted
 ## Moves a villager and hands each tick of their task to the right kind of work.
 
 const REST_TICKS: int = 25
+## From this hunger people put down their work to eat, if there is food in store.
+const TOO_HUNGRY_TO_WORK: float = 0.8
 
 
 static func act(sim: Simulation, villager: Villager) -> void:
+	if _should_stop_to_eat(sim, villager):
+		abandon(villager)
 	if villager.is_moving():
 		_walk(sim, villager)
 		return
@@ -20,6 +24,8 @@ static func act(sim: Simulation, villager: Villager) -> void:
 			FoodWork.forage(sim, villager)
 		VillagerTask.Kind.SOW:
 			FoodWork.sow(sim, villager)
+		VillagerTask.Kind.WEED:
+			FoodWork.weed(sim, villager)
 		VillagerTask.Kind.HARVEST:
 			FoodWork.harvest(sim, villager)
 		VillagerTask.Kind.STORE_FOOD, VillagerTask.Kind.STORE_LOGS:
@@ -32,6 +38,8 @@ static func act(sim: Simulation, villager: Villager) -> void:
 			WoodWork.supply_site(sim, villager)
 		VillagerTask.Kind.BUILD:
 			WoodWork.build(sim, villager)
+		VillagerTask.Kind.REPAIR:
+			WoodWork.repair(sim, villager)
 
 
 ## Moves the task on a step and starts walking. With stop_beside, they halt one
@@ -50,11 +58,15 @@ static func go_to(
 	villager.destination = villager.path.back() if villager.is_moving() else villager.cell
 
 
-## Adds a tick of work. Weak people work slower. Returns true when it is done.
+## How much one tick of this person's work is worth. Skill and health both count.
+static func get_effort(sim: Simulation, villager: Villager) -> float:
+	var effort: float = villager.get_efficiency(villager.task.trade, sim.tick)
+	return effort * 0.5 if villager.health < 0.5 else effort
+
+
+## Adds a tick of work. Returns true when it is done.
 static func work(sim: Simulation, villager: Villager, ticks_needed: int) -> bool:
-	if villager.health < 0.5 and sim.tick % 2 == 0:
-		return false
-	villager.task.ticks_worked += 1
+	villager.task.ticks_worked += get_effort(sim, villager)
 	return villager.task.ticks_worked >= ticks_needed
 
 
@@ -105,6 +117,14 @@ static func abandon(villager: Villager) -> void:
 	villager.carried.clear()
 	villager.path.clear()
 	villager.move_progress = 0.0
+
+
+static func _should_stop_to_eat(sim: Simulation, villager: Villager) -> bool:
+	if villager.task == null or villager.hunger < TOO_HUNGRY_TO_WORK or villager.is_moving():
+		return false
+	if villager.task.kind == VillagerTask.Kind.EAT or not villager.carried.is_empty():
+		return false
+	return sim.find_stored_meal() != null
 
 
 static func _start(villager: Villager, task: VillagerTask) -> void:

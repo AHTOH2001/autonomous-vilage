@@ -48,7 +48,7 @@ static func _describe_villager(sim: Simulation, villager: Villager) -> String:
 		return "[b]%s[/b]\nDied" % villager.name
 	var lines: Array[String] = [
 		"[b]%s[/b], %d" % [villager.name, villager.get_age(sim.tick)],
-		Villager.JOB_NAMES[villager.job],
+		_describe_job(sim, villager),
 		"Health %d%%, %s" % [roundi(villager.health * 100.0), _describe_hunger(villager)],
 	]
 	if villager.partner != null:
@@ -70,6 +70,19 @@ static func _describe_villager(sim: Simulation, villager: Villager) -> String:
 	return "\n".join(lines)
 
 
+static func _describe_job(sim: Simulation, villager: Villager) -> String:
+	if villager.job == Villager.Job.CHILD:
+		return "Child"
+	var skill: float = villager.get_efficiency(villager.job, sim.tick)
+	var level: String = "Skilled" if skill >= 1.0 else "New"
+	var attitude: String = "rarely helps others"
+	if villager.helpfulness > 0.22:
+		attitude = "willing to help others"
+	elif villager.helpfulness > 0.14:
+		attitude = "reluctant to help others"
+	return "%s %s, %s" % [level, Villager.JOB_NAMES[villager.job].to_lower(), attitude]
+
+
 static func _describe_hunger(villager: Villager) -> String:
 	if villager.is_starving():
 		return "[color=#ff8080]starving[/color]"
@@ -85,8 +98,9 @@ static func _describe_bush(sim: Simulation, bush: BerryBush) -> String:
 
 
 static func _describe_field(field: Field) -> String:
-	return "[b]Field[/b]\n%d plots growing\n%d plots ripe\n%d plots bare" % [
+	return "[b]Field[/b]\n%d plots growing, %d of them weedy\n%d plots ripe\n%d plots bare" % [
 		field.count_plots(CropPlot.Stage.GROWING),
+		field.count_weedy_plots(),
 		field.count_plots(CropPlot.Stage.RIPE),
 		field.count_plots(CropPlot.Stage.BARE),
 	]
@@ -100,11 +114,15 @@ static func _describe_grave(grave: Grave) -> String:
 static func _describe_building(sim: Simulation, building: Building) -> String:
 	var lines: Array[String] = ["[b]%s[/b]" % building.definition.display_name]
 	if building == sim.storehouse:
+		lines.append("Condition %d%%" % roundi(building.condition * 100.0))
 		lines.append("%d meals in store" % sim.larder.size())
 		lines.append("%d logs in store" % sim.count_logs(Item.Place.STORED))
 		lines.append("%d logs still lying in the forest" % sim.count_logs(Item.Place.GROUND))
 		return "\n".join(lines)
+	if building.is_ruin:
+		return lines[0] + "\nIn ruins"
 	if building.is_complete():
+		lines.append("Condition %d%%" % roundi(building.condition * 100.0))
 		var residents: Array[String] = []
 		for villager: Villager in sim.villagers:
 			if villager.home == building:
@@ -113,8 +131,6 @@ static func _describe_building(sim: Simulation, building: Building) -> String:
 			lines.append("Home of %s" % ", ".join(residents))
 		elif building.definition.residents > 0:
 			lines.append("Nobody lives here")
-		else:
-			lines.append("Finished")
 	else:
 		lines.append("Building the %s" % building.get_stage_name())
 		if building.can_be_worked_on():

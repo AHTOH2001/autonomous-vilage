@@ -22,6 +22,7 @@ const RIPE_BERRY: Color = Color(0.78, 0.17, 0.3)
 const BUSH: Color = Color(0.33, 0.47, 0.22)
 const SOIL: Color = Color(0.47, 0.36, 0.25)
 const SPROUT: Color = Color(0.55, 0.7, 0.28)
+const WEED: Color = Color(0.2, 0.36, 0.16)
 const RIPE_GRAIN: Color = Color(0.91, 0.75, 0.3)
 const STONE: Color = Color(0.68, 0.68, 0.66)
 const JOB_COLORS: Dictionary[Villager.Job, Color] = {
@@ -30,7 +31,6 @@ const JOB_COLORS: Dictionary[Villager.Job, Color] = {
 	Villager.Job.FARMER: Color(0.36, 0.55, 0.2),
 	Villager.Job.WOODCUTTER: Color(0.72, 0.25, 0.2),
 	Villager.Job.BUILDER: Color(0.9, 0.62, 0.17),
-	Villager.Job.CARRIER: Color(0.24, 0.38, 0.68),
 }
 ## How each season tints the land and the leaves.
 const LAND_TINTS: Dictionary[Calendar.Season, Color] = {
@@ -208,6 +208,10 @@ func _draw_field(field: Field) -> void:
 		for index: int in 4:
 			var root: Vector2 = corner + Vector2(4.5 + index * 5.0, 20.0)
 			draw_line(root, root - Vector2(0, height), color, 2.5)
+		if plot.is_weedy():
+			var spread: float = lerpf(2.5, 5.0, plot.weeds)
+			for spot: Vector2 in [Vector2(6, 9), Vector2(17, 13), Vector2(9, 19)]:
+				draw_circle(corner + spot, spread, WEED)
 
 
 func _draw_grave(grave: Grave) -> void:
@@ -260,7 +264,11 @@ func _draw_building(building: Building) -> void:
 	draw_rect(rect, EARTH, building.stage >= 1, -1.0 if building.stage >= 1 else 2.0)
 	if building.is_complete():
 		_draw_roof(rect, building.definition.roof_color)
+		_draw_holes(rect, building)
 		draw_rect(Rect2(rect.get_center().x - 1.0, rect.end.y - 3.0, 10.0, 5.0), WOOD.darkened(0.3))
+		return
+	if building.is_ruin:
+		_draw_rubble(rect, building.id)
 		return
 	if building.stage >= 3:
 		draw_rect(rect.grow(-3.0), WALL, false, 6.0)
@@ -285,6 +293,26 @@ func _draw_roof(rect: Rect2, color: Color) -> void:
 	draw_rect(Rect2(rect.position, Vector2(rect.size.x, rect.size.y / 2.0)), color.lightened(0.1))
 	draw_rect(Rect2(rect.position.x, middle, rect.size.x, rect.size.y / 2.0), color.darkened(0.12))
 	draw_line(Vector2(rect.position.x, middle), Vector2(rect.end.x, middle), color.darkened(0.35), 2.0)
+
+
+## Dark holes spread over the roof as a building falls apart.
+func _draw_holes(rect: Rect2, building: Building) -> void:
+	var holes: int = floori((Building.WORN - building.condition) * 10.0) + 1
+	for index: int in clampi(holes, 0, 8):
+		var spot: Vector2 = Vector2(
+				float(hash(building.id * 31 + index) % 80 + 10) / 100.0,
+				float(hash(building.id * 57 + index) % 70 + 10) / 100.0)
+		draw_rect(Rect2(rect.position + rect.size * spot, Vector2(6, 5)), SOIL.darkened(0.55))
+
+
+func _draw_rubble(rect: Rect2, seed_number: int) -> void:
+	for index: int in 9:
+		var spot: Vector2 = Vector2(
+				float(hash(seed_number * 13 + index) % 80 + 10) / 100.0,
+				float(hash(seed_number * 29 + index) % 80 + 10) / 100.0)
+		var beam: Vector2 = Vector2.from_angle(float(hash(seed_number + index) % 628) / 100.0) * 7.0
+		var middle: Vector2 = rect.position + rect.size * spot
+		draw_line(middle - beam, middle + beam, WOOD.darkened(0.25), 3.0)
 
 
 func _draw_villager(villager: Villager) -> void:

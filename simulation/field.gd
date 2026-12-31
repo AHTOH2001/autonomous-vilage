@@ -24,3 +24,11 @@ func count_plots(stage: CropPlot.Stage) -> int:
 		if plot.stage == stage:
 			count += 1
 	return count
+
+
+func count_weedy_plots() -> int:
+	var count: int = 0
+	for plot: CropPlot in plots:
+		if plot.is_weedy():
+			count += 1
+	return count

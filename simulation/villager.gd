@@ -2,7 +2,7 @@ class_name Villager
 extends RefCounted
 ## One person: their body, family, work and what they are doing now.
 
-enum Job { CHILD, FORAGER, FARMER, WOODCUTTER, BUILDER, CARRIER }
+enum Job { CHILD, FORAGER, FARMER, WOODCUTTER, BUILDER }
 enum Sex { FEMALE, MALE }
 
 const JOB_NAMES: Dictionary[Job, String] = {
@@ -11,12 +11,15 @@ const JOB_NAMES: Dictionary[Job, String] = {
 	Job.FARMER: "Farmer",
 	Job.WOODCUTTER: "Woodcutter",
 	Job.BUILDER: "Builder",
-	Job.CARRIER: "Carrier",
 }
 ## From this age they look for berries when they are hungry.
 const SELF_RELIANT_AGE: int = 4
 const HELPER_AGE: int = 7
 const ADULT_AGE: int = 14
+## How fast people work in a trade that is not theirs, and when they are new to their own.
+const UNTRAINED: float = 0.4
+const NEWCOMER: float = 0.6
+const YEARS_TO_MASTER: float = 3.0
 const LOG_LIMIT: int = 2
 const FOOD_LIMIT: int = 6
 const TICKS_PER_CELL: float = 4.0
@@ -46,6 +49,9 @@ var hunger: float = 0.0
 var health: float = 1.0
 ## How well their body copes with hunger. 1 is average.
 var toughness: float = 1.0
+## How willing they are to do work that is not their own trade.
+var helpfulness: float = 0.3
+var job_start_tick: int = 0
 
 var cell: Vector2i
 var path: Array[Vector2i] = []
@@ -75,6 +81,21 @@ func get_age(tick: int) -> int:
 
 func is_adult(tick: int) -> bool:
 	return get_age(tick) >= ADULT_AGE
+
+
+func take_job(new_job: Job, tick: int) -> void:
+	job = new_job
+	job_start_tick = tick
+
+
+## Speed of work, from slow for someone untrained to 1 for a master.
+func get_efficiency(trade: Job, tick: int) -> float:
+	if trade == Job.CHILD:
+		return 1.0
+	if trade != job:
+		return UNTRAINED
+	var years: float = float(tick - job_start_tick) / Calendar.TICKS_PER_YEAR
+	return lerpf(NEWCOMER, 1.0, clampf(years / YEARS_TO_MASTER, 0.0, 1.0))
 
 
 func is_hungry() -> bool:

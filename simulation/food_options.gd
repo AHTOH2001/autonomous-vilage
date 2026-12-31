@@ -17,6 +17,7 @@ static func add_to(
 	_consider_storing(sim, villager, options)
 	if age >= Villager.ADULT_AGE:
 		_consider_sowing(sim, villager, options)
+		_consider_weeding(sim, villager, options)
 		_consider_harvesting(sim, villager, options)
 
 
@@ -57,17 +58,18 @@ static func _consider_foraging(
 			return
 		score = 0.6 + 0.5 * (1.0 - fullness)
 		if sim.is_food_critical():
-			score *= maxf(VillagerMind.get_will(villager, Villager.Job.FORAGER), VillagerMind.EMERGENCY)
+			score *= maxf(VillagerMind.get_will(sim, villager, Villager.Job.FORAGER), VillagerMind.EMERGENCY)
 			reason = "The store is almost empty, so everyone looks for food."
 		elif villager.job == Villager.Job.CHILD:
 			score *= VillagerMind.CHILD_HELP
 			reason = "Children help to gather berries."
 		else:
-			score *= VillagerMind.get_will(villager, Villager.Job.FORAGER)
+			score *= VillagerMind.get_will(sim, villager, Villager.Job.FORAGER)
 			reason = "The store is %d%% full." % roundi(fullness * 100.0)
 	var option: VillagerTask = VillagerTask.new(
 			VillagerTask.Kind.FORAGE,
 			score - VillagerMind.get_travel_cost(villager.cell, bush.cell), "Pick berries", reason)
+	option.trade = Villager.Job.FORAGER
 	option.target_cell = bush.cell
 	option.claims.append(bush)
 	options.append(option)
@@ -102,8 +104,25 @@ static func _consider_sowing(
 	var option: VillagerTask = VillagerTask.new(
 			VillagerTask.Kind.SOW,
 			(1.05 - VillagerMind.get_travel_cost(villager.cell, plot.cell))
-					* VillagerMind.get_will(villager, Villager.Job.FARMER),
+					* VillagerMind.get_will(sim, villager, Villager.Job.FARMER),
 			"Sow grain", "Grain sown now can ripen before winter.")
+	option.trade = Villager.Job.FARMER
+	option.target_cell = plot.cell
+	option.claims.append(plot)
+	options.append(option)
+
+
+static func _consider_weeding(
+		sim: Simulation, villager: Villager, options: Array[VillagerTask]) -> void:
+	var plot: CropPlot = sim.find_weedy_plot(villager.cell)
+	if plot == null:
+		return
+	var option: VillagerTask = VillagerTask.new(
+			VillagerTask.Kind.WEED,
+			(0.8 + 0.4 * plot.weeds - VillagerMind.get_travel_cost(villager.cell, plot.cell))
+					* VillagerMind.get_will(sim, villager, Villager.Job.FARMER),
+			"Pull weeds", "Weeds slow the grain down and choke it in the end.")
+	option.trade = Villager.Job.FARMER
 	option.target_cell = plot.cell
 	option.claims.append(plot)
 	options.append(option)
@@ -114,15 +133,16 @@ static func _consider_harvesting(
 	var plot: CropPlot = sim.find_plot(villager.cell, CropPlot.Stage.RIPE)
 	if plot == null:
 		return
-	var is_late: bool = Calendar.get_season(sim.tick) == Calendar.Season.AUTUMN
-	var will: float = VillagerMind.get_will(villager, Villager.Job.FARMER)
-	if is_late:
-		will = maxf(will, VillagerMind.EMERGENCY)
+	var will: float = VillagerMind.get_will(sim, villager, Villager.Job.FARMER)
+	var reason: String = "Ripe grain withers if nobody cuts it in time."
+	if sim.is_food_critical() and will < VillagerMind.EMERGENCY:
+		will = VillagerMind.EMERGENCY
+		reason = "The store is almost empty, so everyone helps with the harvest."
 	var option: VillagerTask = VillagerTask.new(
 			VillagerTask.Kind.HARVEST,
-			(1.15 - VillagerMind.get_travel_cost(villager.cell, plot.cell)) * will,
-			"Harvest grain",
-			"Everyone helps before winter kills the crop." if is_late else "The grain is ripe.")
+			(1.25 - VillagerMind.get_travel_cost(villager.cell, plot.cell)) * will,
+			"Harvest grain", reason)
+	option.trade = Villager.Job.FARMER
 	option.target_cell = plot.cell
 	option.claims.append(plot)
 	options.append(option)
