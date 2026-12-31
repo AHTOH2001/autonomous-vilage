@@ -114,6 +114,8 @@ static func _describe_villager(sim: Simulation, villager: Villager) -> String:
 		_describe_job(sim, villager),
 		"Health %d%%, %s" % [roundi(villager.health * 100.0), _describe_hunger(villager)],
 	]
+	if villager.is_sick():
+		lines.append("[color=#b5e07a]Sick[/color]")
 	if villager.partner != null:
 		lines.append("Lives with %s" % villager.partner.name)
 	if not villager.parents.is_empty():
@@ -200,6 +202,8 @@ static func _describe_grave(grave: Grave) -> String:
 
 static func _describe_building(sim: Simulation, building: Building) -> String:
 	var lines: Array[String] = ["[b]%s[/b]" % building.definition.display_name]
+	if sim.dangers.fire.flames.has(building.origin):
+		lines.append("[color=#ff8080]On fire[/color]")
 	if building == sim.storehouse:
 		lines.append("Condition %d%%" % roundi(building.condition * 100.0))
 		lines.append("%d meals in store" % sim.larder.size())
