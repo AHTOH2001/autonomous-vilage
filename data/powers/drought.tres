@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="PowerDefinition" format=3]
+
+[ext_resource type="Script" path="res://simulation/power_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+kind = 3
+display_name = "Drought"
+description = "Dries out fields and berry bushes for a season. It only helps when the year is far too wet."
+spoken_name = "drought"
+cost = 25.0
+radius = 6.0
+duration_ticks = 900
+works_in_winter = false
+strangeness = 0.0
+color = Color(0.95, 0.74, 0.32, 1)

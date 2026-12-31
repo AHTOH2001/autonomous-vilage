@@ -73,7 +73,7 @@ static func harvest(sim: Simulation, villager: Villager) -> void:
 					VillagerBody.pick_up(villager, item)
 				_eat_from_hands(sim, villager)
 				var next: CropPlot = sim.find_plot(villager.cell, CropPlot.Stage.RIPE)
-				if villager.carried.size() + sim.meals_per_plot <= Villager.FOOD_LIMIT and next != null:
+				if next != null and villager.carried.size() + sim.get_plot_meals(next) <= Villager.FOOD_LIMIT:
 					next.claimed_by = villager.id
 					task.claims.append(next)
 					task.ticks_worked = 0.0

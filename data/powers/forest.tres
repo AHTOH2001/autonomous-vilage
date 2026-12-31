@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="PowerDefinition" format=3]
+
+[ext_resource type="Script" path="res://simulation/power_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+kind = 2
+display_name = "Forest"
+description = "Young trees sprout on open ground. They give wood in a year or two, but nobody can build there until they are felled."
+spoken_name = "sudden forest"
+cost = 25.0
+radius = 4.0
+duration_ticks = 40
+works_in_winter = false
+strangeness = 0.35
+color = Color(0.35, 0.75, 0.42, 1)

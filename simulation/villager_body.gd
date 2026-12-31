@@ -46,6 +46,8 @@ static func act(sim: Simulation, villager: Villager) -> void:
 			CraftWork.mine(sim, villager)
 		VillagerTask.Kind.FORGE:
 			CraftWork.forge(sim, villager)
+		VillagerTask.Kind.PRAY:
+			Faith.pray(sim, villager)
 
 
 ## Moves the task on a step and starts walking. With stop_beside, they halt one

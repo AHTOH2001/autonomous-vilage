@@ -33,6 +33,7 @@ static func create_settlers(sim: Simulation, amount: int) -> void:
 		var settler: Villager = Villager.new(sim.take_id(), pick_name(sim, sex), sex, born, cell)
 		settler.toughness = _pick_toughness(sim)
 		settler.helpfulness = _pick_helpfulness(sim)
+		settler.superstition = _pick_superstition(sim)
 		settler.hunger = sim.rng.randf() * 0.4
 		sim.villagers.append(settler)
 	_bring_family(sim)
@@ -57,6 +58,7 @@ static func _bring_family(sim: Simulation) -> void:
 		child.parents = [mother, father]
 		child.toughness = _pick_toughness(sim)
 		child.helpfulness = _pick_helpfulness(sim)
+		child.superstition = _pick_superstition(sim)
 		child.hunger = sim.rng.randf() * 0.4
 		sim.villagers.append(child)
 
@@ -87,6 +89,10 @@ static func _pick_toughness(sim: Simulation) -> float:
 
 static func _pick_helpfulness(sim: Simulation) -> float:
 	return sim.rng.randf_range(0.05, 0.26)
+
+
+static func _pick_superstition(sim: Simulation) -> float:
+	return sim.rng.randf_range(0.2, 1.0)
 
 
 static func _form_couples(sim: Simulation) -> void:
@@ -138,6 +144,7 @@ static func _give_birth(sim: Simulation, mother: Villager) -> void:
 	child.toughness = _pick_toughness(sim)
 	child.helpfulness = _pick_helpfulness(sim)
 	child.parents = [mother, mother.partner]
+	Faith.inherit(child)
 	if mother.home != null and sim.has_room(mother.home):
 		child.home = mother.home
 	mother.last_birth_tick = sim.tick

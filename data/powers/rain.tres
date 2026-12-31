@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="PowerDefinition" format=3]
+
+[ext_resource type="Script" path="res://simulation/power_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+kind = 0
+display_name = "Rain"
+description = "Waters fields and berry bushes for a while. A blessing in a dry year, a curse in a wet one."
+spoken_name = "rain"
+cost = 20.0
+radius = 5.0
+duration_ticks = 300
+works_in_winter = false
+strangeness = 0.0
+color = Color(0.45, 0.68, 0.95, 1)

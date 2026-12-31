@@ -20,6 +20,8 @@ static func decide(sim: Simulation, villager: Villager) -> VillagerTask:
 	if villager.job != Villager.Job.CHILD:
 		WoodOptions.add_to(sim, villager, options)
 		CraftOptions.add_to(sim, villager, options)
+	if villager.get_age(sim.tick) >= Villager.HELPER_AGE:
+		Faith.consider_prayer(sim, villager, options)
 	options.sort_custom(_is_better)
 	villager.options = options
 	return options[0]

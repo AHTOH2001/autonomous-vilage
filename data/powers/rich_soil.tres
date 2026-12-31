@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="PowerDefinition" format=3]
+
+[ext_resource type="Script" path="res://simulation/power_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+kind = 1
+display_name = "Rich soil"
+description = "The next three harvests here are bigger. The village likes to lay new fields on rich ground."
+spoken_name = "rich soil"
+cost = 30.0
+radius = 3.5
+duration_ticks = 40
+works_in_winter = false
+strangeness = 0.15
+color = Color(0.62, 0.86, 0.4, 1)
