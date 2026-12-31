@@ -2,6 +2,7 @@ class_name InspectorText
 extends RefCounted
 ## Describes a villager, building or tree in words, including why it does what it does.
 
+const BUSH_HINT: String = "Foragers pick berries in summer and autumn. A picked bush needs three seasons to recover, less if you send rain."
 ## More would not fit in the window.
 const OPTIONS_SHOWN: int = 4
 
@@ -18,9 +19,16 @@ static func describe(sim: Simulation, subject: RefCounted) -> String:
 	if subject is BerryBush:
 		return _describe_bush(sim, subject)
 	if subject is Field:
-		return _describe_field(subject)
+		return _describe_field(sim, subject)
 	if subject is Grave:
 		return _describe_grave(subject)
+	if subject is Wolf:
+		return _describe_wolf(sim, subject)
+	if subject is GroundSpot:
+		var spot: GroundSpot = subject
+		var ground: String = GroundText.describe(sim, spot.cell)
+		# The soil may be used up or the water gone since the click.
+		return ground if not ground.is_empty() else "[b]Grass[/b]\nPlain open ground"
 	return _describe_village(sim)
 
 
@@ -174,24 +182,41 @@ static func _describe_hunger(villager: Villager) -> String:
 
 
 static func _describe_rock(rock: Rock) -> String:
-	return "[b]%s[/b]\n%d pieces left. It does not grow back." % [
-		"Ore" if rock.yields == Item.Kind.ORE else "Rock", rock.pieces_left]
+	if rock.yields == Item.Kind.ORE:
+		return "[b]Ore[/b]\nA smith makes tools from it. Miners dig it out once the village has a miner's lodge.\n\n%d pieces left. It does not grow back." % rock.pieces_left
+	return "[b]Rock[/b]\nGives stone for smithies and granaries. Miners dig it out once the village has a miner's lodge.\n\n%d pieces left. It does not grow back." % rock.pieces_left
+
+
+static func _describe_wolf(sim: Simulation, wolf: Wolf) -> String:
+	if not sim.dangers.wolves.pack.has(wolf):
+		return "[b]Wolf[/b]\nGone"
+	var state: String = "Looking for someone who is alone"
+	if sim.dangers.wolves.is_leaving:
+		state = "On its way home"
+	elif sim.tick < wolf.scared_until:
+		state = "Running away"
+	return "[b]Wolf[/b]\n%s\n\nWolves come in winter, sooner where the forest is thin. Three adults together scare them off, and they leave in spring." % state
 
 
 static func _describe_bush(sim: Simulation, bush: BerryBush) -> String:
 	if bush.is_ripe(sim.tick):
-		return "[b]Berry bush[/b]\nRipe, enough for %d meals" % BerryBush.MEALS
+		return "[b]Berry bush[/b]\nRipe, enough for %d meals\n\n%s" % [BerryBush.MEALS, BUSH_HINT]
 	if sim.tick < bush.ready_tick:
-		return "[b]Berry bush[/b]\nPicked bare and recovering"
-	return "[b]Berry bush[/b]\nBears berries in summer and autumn"
+		return "[b]Berry bush[/b]\nBare and recovering\n\n%s" % BUSH_HINT
+	return "[b]Berry bush[/b]\nNothing to pick now\n\n%s" % BUSH_HINT
 
 
-static func _describe_field(field: Field) -> String:
-	return "[b]Field[/b]\n%d plots growing, %d of them weedy\n%d plots ripe\n%d plots bare" % [
+static func _describe_field(sim: Simulation, field: Field) -> String:
+	var hint: String = "Farmers sow in spring and early summer, pull weeds while the grain grows, and must cut it soon after it ripens. Whatever still stands in winter is lost."
+	var rich: int = sim.count_rich_soil(field.get_rect())
+	if rich > 0:
+		hint += "\n\n[b]Rich soil on %d plots[/b]\n%s" % [rich, GroundText.RICH_SOIL]
+	return "[b]Field[/b]\n%d plots growing, %d of them weedy\n%d plots ripe\n%d plots bare\n\n%s" % [
 		field.count_plots(CropPlot.Stage.GROWING),
 		field.count_weedy_plots(),
 		field.count_plots(CropPlot.Stage.RIPE),
 		field.count_plots(CropPlot.Stage.BARE),
+		hint,
 	]
 
 
@@ -204,6 +229,7 @@ static func _describe_building(sim: Simulation, building: Building) -> String:
 	var lines: Array[String] = ["[b]%s[/b]" % building.definition.display_name]
 	if sim.dangers.fire.flames.has(building.origin):
 		lines.append("[color=#ff8080]On fire[/color]")
+	lines.append("%s\n" % building.definition.description)
 	if building == sim.storehouse:
 		lines.append("Condition %d%%" % roundi(building.condition * 100.0))
 		lines.append("%d meals in store" % sim.larder.size())
@@ -212,7 +238,8 @@ static func _describe_building(sim: Simulation, building: Building) -> String:
 				sim.count_placed(kind, Item.Place.STORED), Item.KIND_NAMES[kind]])
 		return "\n".join(lines)
 	if building.is_ruin:
-		return lines[0] + "\nIn ruins"
+		lines.append("In ruins. The village can rebuild it on the old foundation.")
+		return "\n".join(lines)
 	if building.is_complete():
 		lines.append("Condition %d%%" % roundi(building.condition * 100.0))
 		var residents: Array[String] = []
@@ -258,14 +285,16 @@ static func _describe_tree(sim: Simulation, tree: ForestTree) -> String:
 	var stage: ForestTree.Stage = tree.get_stage(sim.tick)
 	var lines: Array[String] = ["[b]%s[/b]" % titles[stage]]
 	if stage == ForestTree.Stage.STUMP:
-		lines.append("Waiting to be replanted")
+		lines.append("Waiting to be replanted by a woodcutter")
 		return "\n".join(lines)
 	lines.append("%.1f years old" % (tree.get_age(sim.tick) / Calendar.TICKS_PER_YEAR))
 	if stage == ForestTree.Stage.MATURE:
-		lines.append("Would give %d logs" % Simulation.LOGS_PER_TREE)
+		lines.append("Ready to be felled for %d logs" % Simulation.LOGS_PER_TREE)
 	else:
 		var share: float = tree.get_age(sim.tick) / ForestTree.MATURE_AGE
-		lines.append("%d%% grown" % roundi(share * 100.0))
+		lines.append("%d%% grown. Only full-grown trees are felled." % roundi(share * 100.0))
 	if tree.planted_by_villager:
 		lines.append("Planted by a woodcutter")
+	if sim.rich_soil.has(tree.cell):
+		lines.append("\n%s" % GroundText.describe_rich_soil(sim, tree.cell))
 	return "\n".join(lines)

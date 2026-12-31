@@ -39,6 +39,7 @@ func _init() -> void:
 	_test_flood_ruins_and_enriches()
 	_test_storms_break_what_is_worn()
 	_test_storm_rain_falls_evenly()
+	_test_everything_is_explained()
 	_test_sickness_has_causes_and_spreads()
 	_test_wolves_hunt_the_lonely_and_fear_groups()
 	print("All tests passed." if _failures == 0 else "%d checks failed." % _failures)
@@ -447,6 +448,19 @@ func _test_storms_break_what_is_worn() -> void:
 	_check(sound.condition < 1.0, "a storm damages buildings")
 	_check(0.4 - worn.condition > 1.0 - sound.condition, "worn buildings suffer more")
 	_check(sim.felled_tree_ids.size() == sim.stumps.size(), "blown down trees leave logs and a stump")
+
+
+func _test_everything_is_explained() -> void:
+	for file: String in ResourceLoader.list_directory("res://data/buildings"):
+		var building: BuildingDefinition = load("res://data/buildings/" + file)
+		_check(not building.description.is_empty(), "%s has a description" % building.display_name)
+	for power: PowerDefinition in Spirit.POWERS:
+		_check(not power.description.is_empty(), "%s has a description" % power.display_name)
+	var sim: Simulation = _create_quiet_village(3)
+	var cell: Vector2i = sim.storehouse.get_door_cell()
+	_check(GroundText.describe(sim, cell).is_empty(), "plain grass needs no explanation")
+	sim.rich_soil[cell] = 2
+	_check(GroundText.describe(sim, cell).contains("2 more harvests"), "rich soil is explained")
 
 
 ## Rain once bunched up in a band that crawled up the map.

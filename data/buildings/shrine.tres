@@ -6,6 +6,7 @@
 script = ExtResource("1")
 id = &"shrine"
 display_name = "Shrine"
+description = "Built by people who believe in you, out of thanks or out of fear. Each prayer here gives you a little strength."
 size = Vector2i(2, 2)
 logs_per_stage = PackedInt32Array(2, 2, 2, 1)
 stones_per_stage = PackedInt32Array(0, 0, 0, 0)

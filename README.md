@@ -15,7 +15,7 @@ the top of the screen. Type a seed there to replay the same map.
 | Space | Pause |
 | 1, 2, 3, 4 | Speed |
 | Z, X, C, V, B, or the buttons on the left | Choose a power, then left click to use it. Escape puts it away. |
-| Left click | Inspect a villager, building, field, bush, rock, tree or grave |
+| Left click | Inspect anything: people, buildings, fields, trees, rich soil, lakes, wolves |
 
 ## How it is organised
 

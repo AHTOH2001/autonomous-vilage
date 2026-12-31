@@ -6,6 +6,7 @@
 script = ExtResource("1")
 id = &"house"
 display_name = "House"
+description = "A home for up to four people. People without a home get hungry faster in winter and rarely have children."
 size = Vector2i(2, 2)
 logs_per_stage = PackedInt32Array(2, 4, 4, 2)
 work_per_stage = PackedInt32Array(120, 180, 180, 120)

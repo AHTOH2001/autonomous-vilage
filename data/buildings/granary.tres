@@ -6,6 +6,7 @@
 script = ExtResource("1")
 id = &"granary"
 display_name = "Granary"
+description = "Keeps food dry and safe from mice. While the village has one, food stays good twice as long. It holds no food itself: the meals stay in the storehouse."
 size = Vector2i(2, 2)
 logs_per_stage = PackedInt32Array(1, 3, 2, 2)
 stones_per_stage = PackedInt32Array(6, 0, 2, 0)

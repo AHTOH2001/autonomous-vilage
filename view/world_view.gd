@@ -116,6 +116,9 @@ func find_at(point: Vector2) -> RefCounted:
 			nearest = villager
 	if nearest != null:
 		return nearest
+	for wolf: Wolf in _sim.dangers.wolves.pack:
+		if get_cell_center(wolf.get_position(_tick_fraction)).distance_to(point) < CELL_SIZE * 0.7:
+			return wolf
 	var cell: Vector2i = get_cell(point)
 	for building: Building in _sim.buildings:
 		if building.get_rect().has_point(cell):
@@ -132,7 +135,14 @@ func find_at(point: Vector2) -> RefCounted:
 	for field: Field in _sim.fields:
 		if field.get_rect().has_point(cell):
 			return field
-	return _sim.trees.get(cell)
+	if _sim.trees.has(cell):
+		return _sim.trees[cell]
+	if _sim.grid.contains(cell) and not GroundText.describe(_sim, cell).is_empty():
+		return GroundSpot.new(cell)
+	# The stock lies in the open on both sides of the storehouse.
+	if _sim.storehouse.get_rect().grow_individual(3, 0, 2, 0).has_point(cell):
+		return _sim.storehouse
+	return null
 
 
 func _draw() -> void:
@@ -607,6 +617,12 @@ func _draw_selection() -> void:
 		var field: Field = selected
 		var land: Rect2 = Rect2(field.get_rect())
 		draw_rect(Rect2(land.position * CELL_SIZE, land.size * CELL_SIZE).grow(2.0), HIGHLIGHT, false, 2.0)
+	elif selected is Wolf:
+		var wolf: Wolf = selected
+		draw_arc(get_cell_center(wolf.get_position(_tick_fraction)), 14.0, 0.0, TAU, 32, HIGHLIGHT, 2.0)
+	elif selected is GroundSpot:
+		var spot: GroundSpot = selected
+		draw_rect(Rect2(Vector2(spot.cell) * CELL_SIZE, Vector2(CELL_SIZE, CELL_SIZE)), HIGHLIGHT, false, 2.0)
 	elif selected is ForestTree or selected is BerryBush or selected is Rock or selected is Grave:
 		var cell: Vector2i = selected.get(&"cell")
 		draw_arc(get_cell_center(Vector2(cell)), 14.0, 0.0, TAU, 32, HIGHLIGHT, 2.0)

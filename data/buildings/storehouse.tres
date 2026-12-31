@@ -6,6 +6,7 @@
 script = ExtResource("1")
 id = &"storehouse"
 display_name = "Storehouse"
+description = "The heart of the village. All food, wood, stone, ore and tools are kept here, and people come here to eat."
 size = Vector2i(3, 2)
 logs_per_stage = PackedInt32Array(2, 4, 4, 2)
 work_per_stage = PackedInt32Array(60, 90, 90, 60)

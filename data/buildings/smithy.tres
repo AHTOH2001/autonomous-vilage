@@ -6,6 +6,7 @@
 script = ExtResource("1")
 id = &"smithy"
 display_name = "Smithy"
+description = "The workplace of the smith, who turns one ore and one log into a tool. A good tool makes its owner work 40% faster until it wears out."
 size = Vector2i(2, 2)
 logs_per_stage = PackedInt32Array(1, 2, 2, 2)
 stones_per_stage = PackedInt32Array(4, 0, 4, 0)

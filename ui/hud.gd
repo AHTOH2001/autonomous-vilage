@@ -8,6 +8,13 @@ signal look_requested(cell: Vector2i)
 signal power_chosen(power: PowerDefinition)
 
 const HISTORY_LINES: int = 7
+const WEATHER_HINTS: Dictionary[String, String] = {
+	"Dry": "A dry year. Harvests are poor and fires spread easily. Rain helps.",
+	"Ordinary": "An ordinary year with an average harvest. A little rain helps.",
+	"Mild": "A mild year, the best weather for grain. More rain would only do harm.",
+	"Wet and cold": "A wet and cold year. Harvests are smaller, and storms and floods are likely. Rain does harm, and a drought can even help.",
+}
+const SUPPLIES_HINT: String = "Meals: food in the storehouse. Each person eats several every season.\nLogs: for buildings, repairs and tools.\nStone: for smithies and granaries.\nTools: spare ones, waiting for someone to fetch them."
 
 @onready var _status: Label = %Status
 @onready var _seed_edit: LineEdit = %SeedEdit
@@ -59,6 +66,10 @@ func update_from(sim: Simulation, selected: RefCounted, aiming: PowerDefinition)
 		sim.count_placed(Item.Kind.STONE, Item.Place.STORED),
 		sim.count_placed(Item.Kind.TOOL, Item.Place.STORED),
 	]
+	var hint: String = "%s\n\n%s" % [WEATHER_HINTS.get(sim.weather, ""), SUPPLIES_HINT]
+	# Setting the same hint again would hide the one that is showing.
+	if _status.tooltip_text != hint:
+		_status.tooltip_text = hint
 	var description: String = InspectorText.describe(sim, selected)
 	if _inspector.text != description:
 		_inspector.text = description
