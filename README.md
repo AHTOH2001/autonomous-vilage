@@ -5,8 +5,8 @@ Made with Godot 4.8 and GDScript.
 
 ## Run it
 
-Open the folder in Godot 4.8 or later and press F5. Every run uses a random seed, shown at
-the top of the screen. Type a seed there to replay the same map.
+Open the folder in Godot 4.8 or later and press F5. Every run uses a random seed, shown in
+the menu. Type a seed there to replay the same map.
 
 | Control | Action |
 | --- | --- |
@@ -15,6 +15,7 @@ the top of the screen. Type a seed there to replay the same map.
 | Space | Pause |
 | 1, 2, 3, 4 | Speed |
 | Z, X, C, V, B, or the buttons on the left | Choose a power, then left click to use it. Right click or Escape puts it away. |
+| Escape, or the Menu button | Save, load, start a new run, read the history |
 | Left click | Inspect anything: people, buildings, fields, trees, rich soil, lakes, wolves |
 
 ## How it is organised
@@ -25,6 +26,7 @@ the top of the screen. Type a seed there to replay the same map.
 | `data/` | Building recipes as Godot resources. Change a cost here, not in code. |
 | `view/` | Draws the simulation and moves the camera. Never changes the simulation. |
 | `ui/` | The panels and buttons. |
+| `saving/` | Writes the whole world to a file and reads it back. |
 | `game/` | Connects the parts and runs the clock. |
 | `tests/` | Checks that run without a screen. |
 
@@ -51,6 +53,20 @@ what they feel about it and how that sways the village.
 needs dry land, floods need wet years or snow melt, sickness needs hunger, crowding or cold,
 and wolves come in winter, sooner where the forest is thin. People fight fires, nurse the
 sick, run from wolves or drive them off.
+
+## When a village dies
+
+Its buildings fall down, its fields go wild and the forest comes back. `newcomers.gd` brings
+travellers who search the ruins and then settle there, settle nearby or move on. Builders
+take old ruins apart for wood and stone. Living villages get visitors too, and decide for
+themselves whether strangers may stay. Each village is a `chapter.gd` in the history.
+
+## Saving
+
+The game saves by itself every year and when you leave a run. `object_graph.gd` walks
+through the simulation and writes every variable it finds, so new variables are saved
+without extra work. A new class whose `_init` cannot run with empty arguments needs a line in
+`_create_blank()`. Raise `VERSION` in `save_store.gd` only when old saves can no longer work.
 
 ## Tests
 

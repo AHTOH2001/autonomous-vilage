@@ -15,19 +15,29 @@ var _speed_index: int = 1
 var _speed_before_pause: int = 1
 var _pending_ticks: float = 0.0
 var _right_press_position: Vector2
+var _last_saved_year: int = 1
 
 @onready var _world_view: WorldView = %WorldView
 @onready var _camera: CameraRig = %CameraRig
 @onready var _hud: Hud = %Hud
+@onready var _menu: GameMenu = %GameMenu
 
 
 func _ready() -> void:
 	_hud.speed_chosen.connect(_set_speed)
 	_hud.look_requested.connect(_look_at)
 	_hud.power_chosen.connect(_aim)
-	_hud.new_run_requested.connect(_on_new_run_requested)
+	_hud.menu_requested.connect(_open_menu)
+	_menu.new_run_requested.connect(_on_new_run_requested)
+	_menu.save_requested.connect(_on_save_requested)
+	_menu.load_requested.connect(_on_load_requested)
 	_set_speed(1)
 	_start_run(_get_random_seed())
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and _sim != null:
+		_save_automatically()
 
 
 func _process(delta: float) -> void:
@@ -36,6 +46,8 @@ func _process(delta: float) -> void:
 	while _pending_ticks >= 1.0:
 		_sim.step()
 		_pending_ticks = maxf(_pending_ticks - 1.0, 0.0)
+	if Calendar.get_year(_sim.tick) > _last_saved_year:
+		_save_automatically()
 	_world_view.refresh(_pending_ticks)
 	_hud.update_from(_sim, _world_view.selected, _world_view.aiming)
 
@@ -56,7 +68,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
 		_handle_right_button(event)
 	elif event.is_action_pressed(&"cancel"):
-		_world_view.aiming = null
+		if _world_view.aiming != null:
+			_world_view.aiming = null
+		else:
+			_open_menu()
 	else:
 		for index: int in POWER_ACTIONS.size():
 			if event.is_action_pressed(POWER_ACTIONS[index]):
@@ -94,13 +109,20 @@ func _get_world_point(event: InputEvent) -> Vector2:
 
 
 func _start_run(run_seed: int) -> void:
-	_sim = Simulation.new(run_seed)
-	_sim.dangers.struck.connect(_on_danger_struck)
+	_show_run(Simulation.new(run_seed))
+
+
+## Puts a new or a loaded world on the screen.
+func _show_run(sim: Simulation) -> void:
+	_sim = sim
+	_sim.dangers.struck.connect(_on_something_happened)
+	_sim.newcomers.noticed.connect(_on_something_happened)
+	_last_saved_year = Calendar.get_year(_sim.tick)
 	_pending_ticks = 0.0
 	_world_view.show_simulation(_sim)
 	_camera.set_bounds(_world_view.get_world_rect())
 	_camera.position = WorldView.get_cell_center(Vector2(_sim.storehouse.get_door_cell()))
-	_hud.show_seed(run_seed)
+	_hud.clear_alert()
 
 
 func _look_at(cell: Vector2i) -> void:
@@ -108,7 +130,7 @@ func _look_at(cell: Vector2i) -> void:
 
 
 ## At high speed a fire would be over before anyone saw it.
-func _on_danger_struck(text: String, cell: Vector2i) -> void:
+func _on_something_happened(text: String, cell: Vector2i) -> void:
 	_hud.announce_danger(text, cell)
 	if _speed_index > 1 and _hud.wants_slow_danger():
 		_set_speed(1)
@@ -122,7 +144,39 @@ func _set_speed(index: int) -> void:
 	_hud.show_speed(index)
 
 
+## The game stands still while the menu is open.
+func _open_menu() -> void:
+	_menu.open(_sim)
+
+
+## A run that has barely begun is not worth replacing an older save.
+func _save_automatically() -> void:
+	_last_saved_year = Calendar.get_year(_sim.tick)
+	if _last_saved_year == 1:
+		return
+	var problem: String = SaveStore.save_game(_sim, true)
+	if not problem.is_empty():
+		push_warning(problem)
+
+
+func _on_save_requested() -> void:
+	var problem: String = SaveStore.save_game(_sim)
+	_menu.show_message("Saved." if problem.is_empty() else problem)
+
+
+func _on_load_requested(path: String) -> void:
+	var loaded: Simulation = SaveStore.load_game(path)
+	if loaded == null:
+		_menu.show_message("This save cannot be read.")
+		return
+	_save_automatically()
+	_show_run(loaded)
+	_menu.close()
+
+
 func _on_new_run_requested(seed_text: String) -> void:
+	_save_automatically()
+	_menu.close()
 	if seed_text.is_empty():
 		_start_run(_get_random_seed())
 	else:
