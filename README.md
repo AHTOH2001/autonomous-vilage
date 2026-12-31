@@ -45,6 +45,13 @@ You are an unseen spirit. Each power in `data/powers/` costs strength, which com
 slowly. `spirit.gd` changes the land, never the people. `faith.gd` decides who notices,
 what they feel about it and how that sways the village.
 
+## What can go wrong
+
+`dangers.gd` runs five dangers, each in its own `*_danger.gd` file. None is scripted: fire
+needs dry land, floods need wet years or snow melt, sickness needs hunger, crowding or cold,
+and wolves come in winter, sooner where the forest is thin. People fight fires, nurse the
+sick, run from wolves or drive them off.
+
 ## Tests
 
 ```

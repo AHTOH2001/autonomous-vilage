@@ -31,6 +31,12 @@ func _init() -> void:
 	_test_people_judge_the_spirit()
 	_test_an_unseen_spirit_changes_no_minds()
 	_test_same_uses_same_story()
+	_test_fire_needs_dry_land_and_people_fight_it()
+	_test_rain_puts_out_fire()
+	_test_flood_ruins_and_enriches()
+	_test_storms_break_what_is_worn()
+	_test_sickness_has_causes_and_spreads()
+	_test_wolves_hunt_the_lonely_and_fear_groups()
 	print("All tests passed." if _failures == 0 else "%d checks failed." % _failures)
 	quit(mini(_failures, 1))
 
@@ -41,7 +47,9 @@ func _test_village(seed_number: int) -> void:
 		sim.step()
 		if sim.tick % 50 == 0:
 			_check_world_is_consistent(sim)
-	_check(sim.count_buildings(&"house") >= 2, "seed %d houses its settlers" % seed_number)
+	var houses: Array[Building] = sim.buildings.filter(func(building: Building) -> bool:
+			return building.definition.id == &"house" and (building.is_complete() or building.is_ruin))
+	_check(houses.size() >= 2, "seed %d houses its settlers" % seed_number)
 	_check(sim.fields.size() > 0, "seed %d farms" % seed_number)
 	_check(sim.births > 0, "seed %d has children" % seed_number)
 	for building: Building in sim.buildings:
@@ -65,6 +73,7 @@ func _test_same_seed_same_story() -> void:
 
 func _test_building_waits_for_the_forest() -> void:
 	var sim: Simulation = Simulation.new(7)
+	sim.dangers.is_enabled = false
 	_keep_mature_trees(sim, 2)
 	for index: int in Calendar.TICKS_PER_YEAR:
 		sim.step()
@@ -186,6 +195,7 @@ func _count_followers(starving_ticks: int) -> int:
 
 func _test_tools_are_made_and_used() -> void:
 	var sim: Simulation = Simulation.new(6)
+	sim.dangers.is_enabled = false
 	sim.character.values[VillageCharacter.Value.INDUSTRY] = VillageCharacter.HIGHEST
 	sim.rocks.clear()
 	var offset: int = 0
@@ -355,6 +365,143 @@ func _test_same_uses_same_story() -> void:
 			next += 1
 		second.step()
 	_check(first.get_fingerprint() == second.get_fingerprint(), "the same uses give the same story")
+
+
+func _test_fire_needs_dry_land_and_people_fight_it() -> void:
+	var fires: Dictionary[float, int] = {}
+	for moisture: float in [-2.0, 3.0]:
+		var sim: Simulation = _create_quiet_village(3)
+		sim.moisture = moisture
+		sim.tick = Calendar.TICKS_PER_SEASON + 1
+		var cells: Array[Vector2i] = sim.trees.keys()
+		for index: int in 12:
+			sim.dangers.fire.ignite(sim, cells[index * 20])
+		while not sim.dangers.fire.flames.is_empty():
+			sim.tick += 10
+			sim.dangers.fire.update(sim)
+		fires[moisture] = sim.dangers.fire.burnt_trees
+	print("trees burnt by 12 flames: %d in a dry year, %d in a wet year" % [fires[-2.0], fires[3.0]])
+	_check(fires[-2.0] > fires[3.0] + 3, "fire spreads further in a dry year")
+	_check(fires[-2.0] < 600, "fire does not burn the whole map")
+
+	var saved: int = 0
+	for seed_number: int in range(1, 7):
+		var village: Simulation = Simulation.new(seed_number)
+		while village.count_buildings(&"house") == 0:
+			village.step()
+		var house: Building = village.buildings.filter(func(building: Building) -> bool:
+				return building.definition.id == &"house" and building.is_complete())[0]
+		house.condition = 1.0
+		village.dangers.fire.ignite(village, house.origin)
+		while village.dangers.fire.flames.has(house.origin):
+			village.step()
+		saved += 1 if house.is_complete() else 0
+	print("houses saved from fire: %d of 6" % saved)
+	_check(saved >= 2, "people can save a burning house")
+
+
+func _test_rain_puts_out_fire() -> void:
+	var sim: Simulation = _create_quiet_village(3)
+	sim.moisture = -2.0
+	sim.tick = Calendar.TICKS_PER_SEASON + 1
+	var cell: Vector2i = sim.trees.keys()[40]
+	sim.dangers.fire.ignite(sim, cell)
+	sim.spirit.use_power(sim, Spirit.POWERS[0], cell)
+	for index: int in 4:
+		sim.tick += 10
+		sim.dangers.fire.update(sim)
+	_check(sim.dangers.fire.flames.is_empty(), "your rain puts out a fire")
+	_check(sim.trees.has(cell), "the tree is saved")
+
+
+func _test_flood_ruins_and_enriches() -> void:
+	var sim: Simulation = _create_quiet_village(5)
+	sim.dangers.flood.rise(sim, 3.0, "A test flood.")
+	for index: int in 40:
+		sim.tick += 10
+		sim.dangers.flood.update(sim)
+	_check(sim.dangers.flood.marks.size() > 10, "low ground is flooded and remembered")
+	_check(not sim.rich_soil.is_empty(), "a flood leaves rich mud")
+	for index: int in 60:
+		sim.tick += 10
+		sim.dangers.flood.update(sim)
+	_check(not sim.dangers.flood.is_flooding(), "the water goes down again")
+
+
+func _test_storms_break_what_is_worn() -> void:
+	var sim: Simulation = _create_quiet_village(5)
+	for condition: float in [1.0, 0.4]:
+		sim.place_building(VillageCouncil.HOUSE, sim.storehouse.origin + Vector2i(5, 5))
+		sim.buildings.back().stage = 4
+		sim.buildings.back().condition = condition
+	sim.dangers.storm.start(sim, sim.tick)
+	while sim.dangers.storm.is_blowing(sim.tick):
+		sim.dangers.storm.update(sim)
+		sim.tick += 10
+	var sound: Building = sim.buildings[1]
+	var worn: Building = sim.buildings[2]
+	_check(sound.condition < 1.0, "a storm damages buildings")
+	_check(0.4 - worn.condition > 1.0 - sound.condition, "worn buildings suffer more")
+	_check(sim.felled_tree_ids.size() == sim.stumps.size(), "blown down trees leave logs and a stump")
+
+
+func _test_sickness_has_causes_and_spreads() -> void:
+	var sim: Simulation = _create_quiet_village(3)
+	var calm: float = _sum(sim.dangers.sickness.get_risks(sim).values())
+	for villager: Villager in sim.villagers:
+		villager.health = 0.5
+	_check(_sum(sim.dangers.sickness.get_risks(sim).values()) > calm + 0.5, "weak people fall ill more easily")
+	var caught: int = 0
+	var cared: bool = false
+	for seed_number: int in range(1, 7):
+		var village: Simulation = Simulation.new(seed_number)
+		village.dangers.sickness.start(village, "A test sickness.")
+		for index: int in 1500:
+			village.step()
+			for villager: Villager in village.villagers:
+				if villager.task != null and villager.task.kind == VillagerTask.Kind.CARE:
+					cared = true
+		for villager: Villager in village.villagers:
+			caught += 1 if villager.immune_until > 0 or villager.is_sick() else 0
+		caught += village.deaths.get("sickness", 0)
+	print("caught a sickness: %d of 60" % caught)
+	_check(caught > 10 and caught < 55, "sickness spreads, but not to everyone")
+	_check(cared, "people nurse the sick")
+
+
+func _test_wolves_hunt_the_lonely_and_fear_groups() -> void:
+	var sim: Simulation = _create_quiet_village(3)
+	var wolves: WolfDanger = sim.dangers.wolves
+	wolves.come(sim, "Test wolves.")
+	_check(wolves.pack.size() >= 2, "wolves come in a pack")
+	var loner: Villager = sim.villagers[0]
+	sim.villagers.assign([loner])
+	loner.cell = wolves.pack[0].cell
+	for index: int in 6:
+		sim.tick += 10
+		wolves.update(sim)
+	_check(loner.health < 1.0 and loner.last_harm == "wolves", "wolves bite people who are alone")
+	var group: Simulation = _create_quiet_village(3)
+	group.dangers.wolves.come(group, "Test wolves.")
+	for villager: Villager in group.villagers:
+		villager.job = Villager.Job.FARMER
+		villager.cell = group.dangers.wolves.pack[0].cell
+	group.dangers.wolves.update(group)
+	_check(group.dangers.wolves.pack[0].scared_until > group.tick, "wolves fear a group")
+
+
+## A village at its very start in which no danger comes by itself.
+func _create_quiet_village(seed_number: int) -> Simulation:
+	var sim: Simulation = Simulation.new(seed_number)
+	sim.dangers.is_enabled = false
+	return sim
+
+
+static func _sum(values: Array) -> float:
+	var total: float = 0.0
+	for value: float in values:
+		total += value
+	return total
 
 
 func _keep_mature_trees(sim: Simulation, amount: int) -> void:
