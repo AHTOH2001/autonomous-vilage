@@ -36,6 +36,12 @@ const JOB_COLORS: Dictionary[Villager.Job, Color] = {
 	Villager.Job.MINER: Color(0.35, 0.45, 0.68),
 	Villager.Job.SMITH: Color(0.24, 0.22, 0.26),
 }
+const DRY_SOIL: Color = Color(0.72, 0.6, 0.42)
+const RICH_SOIL: Color = Color(0.3, 0.42, 0.14)
+const THANKFUL: Color = Color(0.6, 0.95, 0.5)
+const AFRAID: Color = Color(1.0, 0.45, 0.35)
+const RAIN_DROPS: int = 70
+const REACTION_TICKS: float = 60.0
 ## How each season tints the land and the leaves.
 const LAND_TINTS: Dictionary[Calendar.Season, Color] = {
 	Calendar.Season.SPRING: Color(0.98, 1.05, 0.95),
@@ -53,6 +59,8 @@ const LEAF_TINTS: Dictionary[Calendar.Season, Color] = {
 const TINT_BLEND: float = 0.3
 
 var selected: RefCounted
+## The power the player is about to use, if any.
+var aiming: PowerDefinition
 var _sim: Simulation
 var _tick_fraction: float = 0.0
 var _land: ImageTexture
@@ -63,6 +71,7 @@ var _leaf_tint: Color = Color.WHITE
 func show_simulation(sim: Simulation) -> void:
 	_sim = sim
 	selected = null
+	aiming = null
 	_land = _paint_land(GRASS, SHORE, WATER)
 	_snow = _paint_land(SNOW, SNOWY_SHORE, ICE)
 	queue_redraw()
@@ -81,6 +90,10 @@ static func get_cell_center(cell: Vector2) -> Vector2:
 	return (cell + Vector2(0.5, 0.5)) * CELL_SIZE
 
 
+static func get_cell(point: Vector2) -> Vector2i:
+	return Vector2i((point / CELL_SIZE).floor())
+
+
 ## Returns whatever stands at a point, or null.
 func find_at(point: Vector2) -> RefCounted:
 	var nearest: Villager = null
@@ -92,7 +105,7 @@ func find_at(point: Vector2) -> RefCounted:
 			nearest = villager
 	if nearest != null:
 		return nearest
-	var cell: Vector2i = Vector2i((point / CELL_SIZE).floor())
+	var cell: Vector2i = get_cell(point)
 	for building: Building in _sim.buildings:
 		if building.get_rect().has_point(cell):
 			return building
@@ -119,6 +132,7 @@ func _draw() -> void:
 	var snow_cover: float = _get_snow_cover()
 	if snow_cover > 0.0:
 		draw_texture_rect(_snow, get_world_rect(), false, Color(1.0, 1.0, 1.0, snow_cover))
+	_draw_rich_soil()
 	for field: Field in _sim.fields:
 		_draw_field(field)
 	for grave: Grave in _sim.graves:
@@ -135,6 +149,12 @@ func _draw() -> void:
 	_draw_selection()
 	for villager: Villager in _sim.villagers:
 		_draw_villager(villager)
+	for use: PowerUse in _sim.spirit.get_active(_sim.tick):
+		_draw_power(use)
+	for villager: Villager in _sim.villagers:
+		_draw_reaction(villager)
+	if aiming != null:
+		_draw_aim()
 
 
 func _get_tint(tints: Dictionary[Calendar.Season, Color]) -> Color:
@@ -225,7 +245,7 @@ func _draw_rock(rock: Rock) -> void:
 func _draw_field(field: Field) -> void:
 	for plot: CropPlot in field.plots:
 		var corner: Vector2 = Vector2(plot.cell) * CELL_SIZE
-		draw_rect(Rect2(corner, Vector2(CELL_SIZE, CELL_SIZE)).grow(-0.5), SOIL)
+		draw_rect(Rect2(corner, Vector2(CELL_SIZE, CELL_SIZE)).grow(-0.5), _get_soil_color(plot))
 		if plot.stage == CropPlot.Stage.BARE:
 			continue
 		var color: Color = SPROUT.lerp(RIPE_GRAIN, smoothstep(0.6, 1.0, plot.growth))
@@ -237,6 +257,80 @@ func _draw_field(field: Field) -> void:
 			var spread: float = lerpf(2.5, 5.0, plot.weeds)
 			for spot: Vector2 in [Vector2(6, 9), Vector2(17, 13), Vector2(9, 19)]:
 				draw_circle(corner + spot, spread, WEED)
+
+
+## Wet soil is darker and dry soil is paler. Rich soil has a green edge to it.
+func _get_soil_color(plot: CropPlot) -> Color:
+	var color: Color = SOIL.darkened(minf(plot.water, 2.0) * 0.18) if plot.water > 0.0 else (
+			SOIL.lerp(DRY_SOIL, minf(-plot.water / 3.0, 1.0)))
+	return color.lerp(RICH_SOIL, 0.35) if _sim.rich_soil.has(plot.cell) else color
+
+
+func _draw_rich_soil() -> void:
+	for cell: Vector2i in _sim.rich_soil:
+		var center: Vector2 = get_cell_center(Vector2(cell))
+		draw_circle(center, 13.0, Color(RICH_SOIL, 0.22))
+		draw_circle(center + Vector2(hash(cell) % 9 - 4, hash(cell) / 9 % 9 - 4), 2.0, RICH_SOIL)
+
+
+## Rain falls, drought shimmers, and the sudden powers flash and fade.
+func _draw_power(use: PowerUse) -> void:
+	var center: Vector2 = get_cell_center(Vector2(use.cell))
+	var reach: float = (use.definition.radius + 0.5) * CELL_SIZE
+	var time: float = _sim.tick + _tick_fraction
+	var age: float = (time - use.start_tick) / use.definition.duration_ticks
+	var color: Color = use.definition.color
+	match use.definition.kind:
+		PowerDefinition.Kind.RAIN:
+			draw_circle(center, reach, Color(0.15, 0.25, 0.42, 0.24))
+			for index: int in RAIN_DROPS:
+				var fall: float = fmod(time / 7.0 + float(hash(index) % 100) / 100.0, 1.0)
+				var angle: float = float(hash(index * 7) % 628) / 100.0
+				var distance: float = sqrt(float(hash(index * 13) % 1000) / 1000.0) * reach
+				var ground: Vector2 = center + Vector2.from_angle(angle) * distance
+				var drop: Vector2 = ground - Vector2(6, 26) * (1.0 - fall)
+				draw_line(drop - Vector2(2, 8), drop, Color(color, 0.75), 1.5)
+		PowerDefinition.Kind.DROUGHT:
+			var glow: float = 0.2 + sin(time / 25.0) * 0.04
+			draw_circle(center, reach, Color(color, glow * minf((1.0 - age) * 6.0, 1.0)))
+		_:
+			draw_circle(center, reach, Color(color, 0.5 * (1.0 - age)))
+			draw_arc(center, reach * age, 0.0, TAU, 48, Color(color, 1.0 - age), 3.0)
+
+
+## A mark over people who just saw the spirit act, coloured by what they felt.
+func _draw_reaction(villager: Villager) -> void:
+	var age: float = (_sim.tick + _tick_fraction - villager.noticed_tick) / REACTION_TICKS
+	if age < 0.0 or age >= 1.0:
+		return
+	var point: Vector2 = _get_villager_point(villager) - Vector2(0, 17.0 + age * 8.0)
+	var color: Color = Color.WHITE
+	if villager.noticed_feeling > 0.05:
+		color = THANKFUL
+	elif villager.noticed_feeling < -0.05:
+		color = AFRAID
+	color.a = minf((1.0 - age) * 3.0, 1.0)
+	draw_circle(point, 6.0, Color(0.1, 0.1, 0.1, 0.55 * color.a))
+	draw_line(point - Vector2(0, 4), point + Vector2(0, 0.5), color, 2.0)
+	draw_circle(point + Vector2(0, 3.2), 1.2, color)
+
+
+func _draw_aim() -> void:
+	var center: Vector2 = get_cell_center(Vector2(get_cell(get_global_mouse_position())))
+	var reach: float = (aiming.radius + 0.5) * CELL_SIZE
+	draw_circle(center, reach, Color(aiming.color, 0.22))
+	draw_arc(center, reach, 0.0, TAU, 64, aiming.color, 2.0)
+
+
+## A ring of posts around a carved pillar.
+func _draw_shrine(rect: Rect2, color: Color) -> void:
+	var center: Vector2 = rect.get_center()
+	for index: int in 8:
+		var post: Vector2 = center + Vector2.from_angle(TAU * index / 8.0) * 18.0
+		draw_circle(post, 3.0, WOOD.darkened(0.2))
+	draw_circle(center + Vector2(2, 3), 7.0, SHADOW)
+	draw_circle(center, 7.0, color)
+	draw_circle(center, 3.0, WOOD)
 
 
 func _draw_grave(grave: Grave) -> void:
@@ -303,6 +397,9 @@ func _draw_building(building: Building) -> void:
 		draw_rect(Rect2(rect.position + Vector2(5, 6), rect.size), SHADOW)
 	draw_rect(rect, EARTH, building.stage >= 1, -1.0 if building.stage >= 1 else 2.0)
 	if building.is_complete():
+		if building.definition == VillageCouncil.SHRINE:
+			_draw_shrine(rect, building.definition.roof_color)
+			return
 		_draw_roof(rect, building.definition.roof_color)
 		_draw_holes(rect, building)
 		_draw_smoke(rect, building)
