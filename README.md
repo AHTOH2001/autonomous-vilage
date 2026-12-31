@@ -1,0 +1,43 @@
+# Autonomous Village
+
+A 2D simulator of villages that live, build, trade, fight and sometimes die without you.
+Made with Godot 4.8 and GDScript.
+
+## Run it
+
+Open the folder in Godot 4.8 or later and press F5. Every run uses a random seed, shown at
+the top of the screen. Type a seed there to replay the same map.
+
+| Control | Action |
+| --- | --- |
+| W A S D, arrow keys, or drag with the right or middle mouse button | Move the camera |
+| Mouse wheel | Zoom |
+| Space | Pause |
+| 1, 2, 3 | Speed |
+| Left click | Inspect a villager, tree or building |
+
+## How it is organised
+
+| Folder | What it holds |
+| --- | --- |
+| `simulation/` | The rules of the world. Knows nothing about drawing, so it can run without a screen. |
+| `data/` | Building recipes as Godot resources. Change a cost here, not in code. |
+| `view/` | Draws the simulation and moves the camera. Never changes the simulation. |
+| `ui/` | The panels and buttons. |
+| `main/` | Connects the parts and runs the clock. |
+| `tests/` | Checks that run without a screen. |
+
+The simulation moves in fixed ticks and uses one seeded random generator. The same seed
+always gives the same story, at any speed.
+
+## Tests
+
+```
+godot --headless --path . --import
+godot --headless --path . --script res://tests/run_tests.gd
+```
+
+## Branches
+
+`main` always runs. Each step is built on its own branch, uncertain ideas go on `try/...`
+branches, and each finished step gets a tag.
