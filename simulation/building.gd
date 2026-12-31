@@ -8,7 +8,7 @@ var origin: Vector2i
 ## Number of finished stages, which is also the index of the current stage.
 var stage: int = 0
 var work_done: int = 0
-var logs: Array[TimberLog] = []
+var logs: Array[Item] = []
 ## Logs a villager has already promised to bring.
 var logs_on_the_way: int = 0
 

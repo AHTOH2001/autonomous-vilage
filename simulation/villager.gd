@@ -1,42 +1,117 @@
 class_name Villager
 extends RefCounted
-## One person: where they are, what they carry and what they are doing.
+## One person: their body, family, work and what they are doing now.
 
-enum Job { WOODCUTTER, BUILDER, CARRIER }
+enum Job { CHILD, FORAGER, FARMER, WOODCUTTER, BUILDER, CARRIER }
+enum Sex { FEMALE, MALE }
 
 const JOB_NAMES: Dictionary[Job, String] = {
+	Job.CHILD: "Child",
+	Job.FORAGER: "Forager",
+	Job.FARMER: "Farmer",
 	Job.WOODCUTTER: "Woodcutter",
 	Job.BUILDER: "Builder",
 	Job.CARRIER: "Carrier",
 }
-const CARRY_LIMIT: int = 2
+## From this age they look for berries when they are hungry.
+const SELF_RELIANT_AGE: int = 4
+const HELPER_AGE: int = 7
+const ADULT_AGE: int = 14
+const LOG_LIMIT: int = 2
+const FOOD_LIMIT: int = 6
 const TICKS_PER_CELL: float = 4.0
 const LOADED_SLOWDOWN: float = 1.25
+const CHILD_SLOWDOWN: float = 1.4
+
+## Hunger rises from 0 to 1 in this many ticks. At 1 their health starts to fail.
+const TICKS_TO_STARVING: float = 600.0
+const HUNGER_PER_MEAL: float = 0.5
+const HUNGRY: float = 0.5
+const CHILD_APPETITE: float = 0.6
+## People without a home burn more energy to stay warm in winter.
+const COLD_APPETITE: float = 1.5
+const TICKS_TO_DEATH: float = 1200.0
+const TICKS_TO_RECOVER: float = 1800.0
 
 var id: int
 var name: String
-var job: Job
+var sex: Sex
+var job: Job = Job.CHILD
+var birth_tick: int
+var parents: Array[Villager] = []
+var partner: Villager
+var home: Building
+var last_birth_tick: int = -Calendar.TICKS_PER_YEAR
+var hunger: float = 0.0
+var health: float = 1.0
+## How well their body copes with hunger. 1 is average.
+var toughness: float = 1.0
+
 var cell: Vector2i
 var path: Array[Vector2i] = []
 var destination: Vector2i
 ## From 0 to 1, how far they are towards the first cell of the path.
 var move_progress: float = 0.0
-var carried: Array[TimberLog] = []
+var carried: Array[Item] = []
 var task: VillagerTask
 ## Everything they considered at the last decision, best first.
 var options: Array[VillagerTask] = []
 
 
-func _init(villager_id: int, villager_name: String, villager_job: Job, at_cell: Vector2i) -> void:
+func _init(
+		villager_id: int, villager_name: String, villager_sex: Sex,
+		born: int, at_cell: Vector2i) -> void:
 	id = villager_id
 	name = villager_name
-	job = villager_job
+	sex = villager_sex
+	birth_tick = born
 	cell = at_cell
 	destination = at_cell
 
 
+func get_age(tick: int) -> int:
+	return floori(float(tick - birth_tick) / Calendar.TICKS_PER_YEAR)
+
+
+func is_adult(tick: int) -> bool:
+	return get_age(tick) >= ADULT_AGE
+
+
+func is_hungry() -> bool:
+	return hunger >= HUNGRY
+
+
+func is_starving() -> bool:
+	return hunger >= 1.0
+
+
 func is_moving() -> bool:
 	return not path.is_empty()
+
+
+func eat_meal() -> void:
+	hunger = maxf(hunger - HUNGER_PER_MEAL, 0.0)
+
+
+## One tick of living: getting hungry, weakening or recovering.
+func live(tick: int) -> void:
+	var appetite: float = 1.0 if is_adult(tick) else CHILD_APPETITE
+	if home == null and Calendar.get_season(tick) == Calendar.Season.WINTER:
+		appetite *= COLD_APPETITE
+	hunger = minf(hunger + appetite / TICKS_TO_STARVING, 1.0)
+	if is_starving():
+		health -= 1.0 / (TICKS_TO_DEATH * toughness)
+	else:
+		health = minf(health + 1.0 / TICKS_TO_RECOVER, 1.0)
+
+
+func is_family_of(other: Villager) -> bool:
+	if parents.has(other) or other.parents.has(self):
+		return true
+	for parent: Villager in parents:
+		if other.parents.has(parent):
+			return true
+	return false
 
 
 ## Progress gained each tick towards the next cell.
@@ -46,6 +121,8 @@ func get_move_rate() -> float:
 	var ticks: float = TICKS_PER_CELL * Vector2(cell).distance_to(Vector2(path[0]))
 	if not carried.is_empty():
 		ticks *= LOADED_SLOWDOWN
+	if job == Job.CHILD:
+		ticks *= CHILD_SLOWDOWN
 	return 1.0 / ticks
 
 

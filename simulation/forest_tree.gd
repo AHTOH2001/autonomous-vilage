@@ -1,11 +1,11 @@
 class_name ForestTree
-extends RefCounted
+extends Claimable
 ## A single tree. Its age is worked out from the tick it was planted.
 
 enum Stage { SAPLING, YOUNG, MATURE, STUMP }
 
-const YOUNG_AGE: float = 1200.0
-const MATURE_AGE: float = 3600.0
+const YOUNG_AGE: float = Calendar.TICKS_PER_YEAR * 0.7
+const MATURE_AGE: float = Calendar.TICKS_PER_YEAR * 2.0
 
 var id: int
 var cell: Vector2i
@@ -14,8 +14,6 @@ var planted_tick: int
 var growth_rate: float
 var felled_tick: int = -1
 var planted_by_villager: bool = false
-## Id of the villager working on this tree, or -1.
-var reserved_by: int = -1
 
 
 func _init(tree_id: int, at_cell: Vector2i, tick: int, rate: float) -> void:
