@@ -14,7 +14,7 @@ the top of the screen. Type a seed there to replay the same map.
 | Mouse wheel | Zoom |
 | Space | Pause |
 | 1, 2, 3, 4 | Speed |
-| Left click | Inspect a villager, building, field, bush, tree or grave |
+| Left click | Inspect a villager, building, field, bush, rock, tree or grave |
 
 ## How it is organised
 
@@ -29,6 +29,14 @@ the top of the screen. Type a seed there to replay the same map.
 
 The simulation moves in fixed ticks and uses one seeded random generator. The same seed
 always gives the same story, at any speed.
+
+## How the village decides
+
+- `village_council.gd` scores what to build from need, character and a little misjudgement.
+- `village_character.gd` holds what the village cares about. Hard times can change it.
+- `trade_planner.gd` hands out trades. Well-fed children mostly follow a parent, children
+  who went hungry mostly do not.
+- `villager_mind.gd` picks what one person does next.
 
 ## Tests
 

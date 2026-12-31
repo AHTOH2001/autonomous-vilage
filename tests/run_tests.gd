@@ -20,6 +20,11 @@ func _init() -> void:
 	_test_untended_grain_is_lost()
 	_test_neglected_houses_collapse()
 	_test_people_mostly_do_their_own_trade()
+	_test_childhood_shapes_trades()
+	_test_tools_are_made_and_used()
+	_test_hard_times_change_the_village()
+	_test_a_trade_ends_with_its_workplace()
+	_test_villages_build_in_different_orders()
 	print("All tests passed." if _failures == 0 else "%d checks failed." % _failures)
 	quit(mini(_failures, 1))
 
@@ -35,8 +40,9 @@ func _test_village(seed_number: int) -> void:
 	_check(sim.births > 0, "seed %d has children" % seed_number)
 	for building: Building in sim.buildings:
 		if building.is_complete() and building != sim.storehouse:
-			_check(building.logs.size() == building.definition.get_total_logs(),
-					"a finished building has all its logs")
+			for kind: Item.Kind in Building.MATERIALS:
+				_check(building.count_materials(kind) == building.definition.get_total(kind),
+						"a finished building has all its materials")
 	print("seed %d: %d people after %d years" % [seed_number, sim.villagers.size(), YEARS])
 
 
@@ -75,6 +81,7 @@ func _test_hungry_people_eat_from_a_full_store() -> void:
 
 func _test_a_village_without_food_dies_out() -> void:
 	var sim: Simulation = Simulation.new(5)
+	var founders: int = sim.villagers.size()
 	sim.larder.clear()
 	sim.bushes.clear()
 	while not sim.is_abandoned() and sim.tick < Calendar.TICKS_PER_YEAR * 2:
@@ -84,7 +91,7 @@ func _test_a_village_without_food_dies_out() -> void:
 				plot.clear()
 		sim.step()
 	_check(sim.is_abandoned(), "a village without food dies out")
-	_check(sim.graves.size() == Simulation.SETTLERS + sim.births, "everyone has a grave")
+	_check(sim.graves.size() == founders + sim.births, "everyone has a grave")
 	for index: int in Calendar.TICKS_PER_YEAR:
 		sim.step()
 	_check(sim.buildings.size() > 0, "the world goes on after the village is gone")
@@ -147,6 +154,89 @@ func _test_people_mostly_do_their_own_trade() -> void:
 	_check(own > other * 3, "people mostly do their own trade")
 
 
+## The same family, once after good years and once after hunger.
+func _test_childhood_shapes_trades() -> void:
+	var good: int = _count_followers(0)
+	var hard: int = _count_followers(roundi(
+			Villager.ADULT_AGE * Calendar.TICKS_PER_YEAR * TradePlanner.HARD_CHILDHOOD))
+	print("follow a parent: %d of 200 after good years, %d of 200 after hard years" % [good, hard])
+	_check(good > 140, "after good years most people follow a parent")
+	_check(hard < 60, "after hard years few people follow a parent")
+
+
+func _count_followers(starving_ticks: int) -> int:
+	var sim: Simulation = Simulation.new(8)
+	sim.step()
+	var parents: Array[Villager] = [sim.villagers[0], sim.villagers[1]]
+	for index: int in 200:
+		var child: Villager = Villager.new(sim.take_id(), "Child", Villager.Sex.FEMALE,
+				-Villager.ADULT_AGE * Calendar.TICKS_PER_YEAR, sim.storehouse.get_door_cell())
+		child.parents = parents
+		child.starving_ticks_as_child = starving_ticks
+		sim.villagers.append(child)
+	TradePlanner.update(sim)
+	return sim.followed_parent
+
+
+func _test_tools_are_made_and_used() -> void:
+	var sim: Simulation = Simulation.new(6)
+	sim.character.values[VillageCharacter.Value.INDUSTRY] = VillageCharacter.HIGHEST
+	sim.rocks.clear()
+	var offset: int = 0
+	for kind: Item.Kind in [Item.Kind.STONE, Item.Kind.STONE, Item.Kind.ORE, Item.Kind.ORE]:
+		offset += 1
+		sim.add_rock(sim.storehouse.origin + Vector2i(-3 + offset, -5), kind)
+	while sim.tick < Calendar.TICKS_PER_YEAR * 8 and sim.used_up.get(Item.Kind.TOOL, 0) == 0:
+		sim.step()
+		if sim.tick % 50 == 0:
+			_check_world_is_consistent(sim)
+	_check(sim.used_up.get(Item.Kind.TOOL, 0) > 0, "an industrious village makes and uses tools")
+
+
+func _test_hard_times_change_the_village() -> void:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	var character: VillageCharacter = VillageCharacter.new(rng)
+	for index: int in 20:
+		character.live_through_season(rng, false, true, 0)
+	_check(character.changes == 0, "a content village keeps its ways")
+	for index: int in 5:
+		character.live_through_season(rng, true, false, 1)
+	_check(character.changes > 0, "hard times make a village change its ways")
+
+
+func _test_a_trade_ends_with_its_workplace() -> void:
+	var sim: Simulation = Simulation.new(4)
+	sim.step()
+	sim.villagers[2].take_job(Villager.Job.MINER, sim.tick)
+	TradePlanner.update(sim)
+	_check(sim.villagers[2].job != Villager.Job.MINER, "nobody mines without a lodge")
+	sim.place_building(VillageCouncil.SMITHY, Vector2i(2, 2))
+	var smithy: Building = sim.buildings.back()
+	var heir: Villager = sim.villagers[3]
+	heir.take_job(Villager.Job.FARMER, sim.tick)
+	heir.follows = sim.villagers[0]
+	smithy.stage = smithy.definition.get_stage_count()
+	TradePlanner.update(sim)
+	_check(sim.villagers.any(func(villager: Villager) -> bool:
+			return villager.job == Villager.Job.SMITH and villager.workplace == smithy),
+			"a new smithy gets its own smith")
+	_check(heir.job == Villager.Job.FARMER, "nobody is taken out of a family trade")
+
+
+func _test_villages_build_in_different_orders() -> void:
+	var orders: Dictionary[String, bool] = {}
+	for seed_number: int in range(1, 7):
+		var sim: Simulation = Simulation.new(seed_number)
+		while sim.tick < Calendar.TICKS_PER_YEAR * 3:
+			sim.step()
+		var order: String = ""
+		for building: Building in sim.buildings:
+			order += building.definition.id + " "
+		orders[order] = true
+	print("%d different building orders in 6 villages" % orders.size())
+	_check(orders.size() >= 3, "villages choose differently")
+
+
 func _keep_mature_trees(sim: Simulation, amount: int) -> void:
 	var kept: Array[ForestTree] = []
 	for tree: ForestTree in sim.trees.values():
@@ -157,21 +247,24 @@ func _keep_mature_trees(sim: Simulation, amount: int) -> void:
 		sim.trees[tree.cell] = tree
 
 
-## Logs may never appear, vanish or be promised twice, and nobody may get stuck.
+## Things may never appear, vanish or be promised twice, and nobody may get stuck.
 func _check_world_is_consistent(sim: Simulation) -> void:
-	var loose_logs: int = 0
+	for kind: Item.Kind in [Item.Kind.LOG, Item.Kind.STONE, Item.Kind.ORE, Item.Kind.TOOL]:
+		var built_in: int = 0
+		for building: Building in sim.buildings:
+			built_in += building.count_materials(kind)
+		_check(sim.count_items(kind) + built_in + sim.used_up.get(kind, 0) == sim.created.get(kind, 0),
+				"all %s are accounted for" % Item.KIND_NAMES[kind])
+	_check(sim.created.get(Item.Kind.LOG, 0) == sim.felled_tree_ids.size() * Simulation.LOGS_PER_TREE,
+			"every log comes from a felled tree")
+	for building: Building in sim.buildings:
+		for kind: Item.Kind in Building.MATERIALS:
+			var promised: int = building.on_the_way.get(kind, 0)
+			_check(promised >= 0 and (promised == 0 or building.get_missing(kind) >= promised),
+					"promised materials match what the site needs")
 	var carried_items: int = 0
 	for item: Item in sim.items:
-		loose_logs += 0 if item.is_food() else 1
 		carried_items += 1 if item.place == Item.Place.CARRIED else 0
-	var built_logs: int = 0
-	for building: Building in sim.buildings:
-		built_logs += building.logs.size()
-		_check(building.logs_on_the_way >= 0 and (building.logs_on_the_way == 0
-				or building.get_missing_logs() >= building.logs_on_the_way),
-				"promised logs match what the site needs")
-	_check(loose_logs + built_logs + sim.logs_used_up == sim.felled_tree_ids.size() * Simulation.LOGS_PER_TREE,
-			"every log comes from a felled tree")
 	var in_hands: int = 0
 	for villager: Villager in sim.villagers:
 		in_hands += villager.carried.size()

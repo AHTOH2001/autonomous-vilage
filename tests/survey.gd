@@ -30,6 +30,12 @@ func _run(seed_number: int, years: int) -> void:
 	var ruins: int = 0
 	for building: Building in sim.buildings:
 		ruins += 1 if building.is_ruin else 0
-	print("seed %d: %s, people every 5 years %s, peak %d, born %d, deaths %s, first starved %s, fields %d, ruins %d, last grain loss %d%%" % [
+	var built: Dictionary[String, int] = {}
+	for building: Building in sim.buildings:
+		if building.is_complete():
+			built[building.definition.display_name] = built.get(building.definition.display_name, 0) + 1
+	print("seed %d: %s, people every 5 years %s, peak %d, born %d, deaths %s, first starved %s, fields %d, ruins %d, last grain loss %d%%\n    %s, tools made %d, cares about %s, changed %d times, followed parent %d, did not %d" % [
 		seed_number, ending, population, peak, sim.births, sim.deaths, first_hunger, sim.fields.size(), ruins,
-		roundi(sim.grain_loss * 100.0)])
+		roundi(sim.grain_loss * 100.0), built, sim.created.get(Item.Kind.TOOL, 0),
+		VillageCharacter.VALUE_NAMES[sim.character.get_top_value()], sim.character.changes,
+		sim.followed_parent, sim.chose_own_way])
