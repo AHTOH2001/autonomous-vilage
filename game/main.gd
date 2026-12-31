@@ -1,6 +1,9 @@
 extends Node
 ## Runs the clock and connects the simulation, the view and the panels.
 
+const POWER_ACTIONS: Array[StringName] = [
+	&"power_1", &"power_2", &"power_3", &"power_4", &"power_5",
+]
 const SPEEDS: Array[float] = [0.0, 1.0, 3.0, 10.0, 30.0]
 ## Caps the work in one frame, so a slow computer slows down instead of freezing.
 const MAX_TICKS_PER_FRAME: int = 20
@@ -17,6 +20,7 @@ var _pending_ticks: float = 0.0
 
 func _ready() -> void:
 	_hud.speed_chosen.connect(_set_speed)
+	_hud.power_chosen.connect(_aim)
 	_hud.new_run_requested.connect(_on_new_run_requested)
 	_set_speed(1)
 	_start_run(_get_random_seed())
@@ -29,7 +33,7 @@ func _process(delta: float) -> void:
 		_sim.step()
 		_pending_ticks -= 1.0
 	_world_view.refresh(_pending_ticks)
-	_hud.update_from(_sim, _world_view.selected)
+	_hud.update_from(_sim, _world_view.selected, _world_view.aiming)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -44,7 +48,35 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed(&"speed_lightning"):
 		_set_speed(4)
 	elif event.is_action_pressed(&"select"):
-		_world_view.selected = _world_view.find_at(_world_view.get_global_mouse_position())
+		_act_at(_get_world_point(event))
+	elif event.is_action_pressed(&"cancel"):
+		_world_view.aiming = null
+	else:
+		for index: int in POWER_ACTIONS.size():
+			if event.is_action_pressed(POWER_ACTIONS[index]):
+				_aim(Spirit.POWERS[index])
+
+
+## Choosing the same power again puts it away.
+func _aim(power: PowerDefinition) -> void:
+	var is_usable: bool = _sim.spirit.get_obstacle(power, _sim.tick).is_empty()
+	_world_view.aiming = power if is_usable and _world_view.aiming != power else null
+
+
+## Uses the chosen power, or selects what was clicked if there is none.
+func _act_at(point: Vector2) -> void:
+	if _world_view.aiming == null:
+		_world_view.selected = _world_view.find_at(point)
+	elif _sim.spirit.use_power(_sim, _world_view.aiming, WorldView.get_cell(point)):
+		_world_view.aiming = null
+
+
+## The place in the world under a click.
+func _get_world_point(event: InputEvent) -> Vector2:
+	var click: InputEventMouseButton = event as InputEventMouseButton
+	if click == null:
+		return _world_view.get_global_mouse_position()
+	return _world_view.get_canvas_transform().affine_inverse() * click.position
 
 
 func _start_run(run_seed: int) -> void:

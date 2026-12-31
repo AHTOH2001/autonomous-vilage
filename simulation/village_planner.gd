@@ -8,6 +8,8 @@ const FIELD_RADIUS: int = 22
 const SITE_WHIM: float = 5.0
 ## After deciding to save up, the council waits this long before it meets again.
 const COUNCIL_PAUSE: int = Calendar.TICKS_PER_SEASON / 2
+## How strongly rich soil draws new fields.
+const RICH_SOIL_APPEAL: float = 0.6
 const NO_SITE: Vector2i = Vector2i(-1, -1)
 ## How far a hungry or a comfortable season shifts what the village believes.
 const LESSON_OF_HUNGER: float = 0.7
@@ -59,7 +61,8 @@ static func plan_season(sim: Simulation) -> void:
 	_learn_from_last_season(sim)
 	var prudence: float = sim.character.values[VillageCharacter.Value.PRUDENCE]
 	var wanted_fields: int = ceili(
-			sim.villagers.size() / sim.believed_people_per_field * lerpf(1.0, prudence, 0.4))
+			sim.villagers.size() / sim.believed_people_per_field * lerpf(1.0, prudence, 0.4)
+			* Faith.get_farming_factor(sim))
 	if sim.fields.size() < wanted_fields and sim.is_sowing_time() and not sim.lost_much_grain():
 		var origin: Vector2i = _find_site(sim, Field.SIZE, FIELD_RADIUS)
 		if origin != NO_SITE:
@@ -108,6 +111,8 @@ static func _find_site(sim: Simulation, size: Vector2i, radius: int) -> Vector2i
 				continue
 			var distance: float = Vector2(origin).distance_to(Vector2(center))
 			var score: float = sim.rng.randf() * SITE_WHIM - distance
+			if size == Field.SIZE:
+				score += sim.count_rich_soil(Rect2i(origin, size)) * RICH_SOIL_APPEAL
 			if score > best_score:
 				best_score = score
 				best = origin

@@ -66,6 +66,17 @@ var workplace: Building
 var tool_life: float = 0.0
 ## How long they went without food as a child. It shapes who they become.
 var starving_ticks_as_child: int = 0
+## How readily they see a will behind strange events.
+var superstition: float = 0.5
+## From 0 to 1, how sure they are that a spirit is at work.
+var awe: float = 0.0
+## From -1 for fear to 1 for trust.
+var opinion: float = 0.0
+var memories: Array[String] = []
+var last_prayer_tick: int = -Calendar.TICKS_PER_YEAR
+## When they last saw the spirit act, and what they felt.
+var noticed_tick: int = -Calendar.TICKS_PER_YEAR
+var noticed_feeling: float = 0.0
 
 var cell: Vector2i
 var path: Array[Vector2i] = []

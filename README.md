@@ -14,6 +14,7 @@ the top of the screen. Type a seed there to replay the same map.
 | Mouse wheel | Zoom |
 | Space | Pause |
 | 1, 2, 3, 4 | Speed |
+| Z, X, C, V, B, or the buttons on the left | Choose a power, then left click to use it. Escape puts it away. |
 | Left click | Inspect a villager, building, field, bush, rock, tree or grave |
 
 ## How it is organised
@@ -38,6 +39,12 @@ always gives the same story, at any speed.
   who went hungry mostly do not.
 - `villager_mind.gd` picks what one person does next.
 
+## What you can do
+
+You are an unseen spirit. Each power in `data/powers/` costs strength, which comes back
+slowly. `spirit.gd` changes the land, never the people. `faith.gd` decides who notices,
+what they feel about it and how that sways the village.
+
 ## Tests
 
 ```
@@ -51,6 +58,8 @@ years, the first seed and the last seed:
 ```
 godot --headless --path . --script res://tests/survey.gd -- 40 1 5
 ```
+
+Add `kind` or `cruel` at the end to let a sample player use powers in those villages.
 
 ## Branches
 

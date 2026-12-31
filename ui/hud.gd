@@ -4,6 +4,7 @@ extends CanvasLayer
 
 signal speed_chosen(index: int)
 signal new_run_requested(seed_text: String)
+signal power_chosen(power: PowerDefinition)
 
 const HISTORY_LINES: int = 7
 
@@ -13,12 +14,14 @@ const HISTORY_LINES: int = 7
 @onready var _random_button: Button = %RandomButton
 @onready var _inspector: RichTextLabel = %Inspector
 @onready var _history: Label = %History
+@onready var _power_bar: PowerBar = %PowerBar
 @onready var _speed_buttons: Array[Button] = [%Pause, %Normal, %Fast, %Fastest, %Lightning]
 
 
 func _ready() -> void:
 	for index: int in _speed_buttons.size():
 		_speed_buttons[index].pressed.connect(speed_chosen.emit.bind(index))
+	_power_bar.power_chosen.connect(power_chosen.emit)
 	_replay_button.pressed.connect(_request_typed_seed)
 	_seed_edit.text_submitted.connect(func(_text: String) -> void: _request_typed_seed())
 	_random_button.pressed.connect(func() -> void: new_run_requested.emit(""))
@@ -32,7 +35,8 @@ func show_seed(run_seed: int) -> void:
 	_seed_edit.text = str(run_seed)
 
 
-func update_from(sim: Simulation, selected: RefCounted) -> void:
+func update_from(sim: Simulation, selected: RefCounted, aiming: PowerDefinition) -> void:
+	_power_bar.update_from(sim, aiming)
 	_status.text = "%s (%s)    People %d    Meals %d    Logs %d    Stone %d    Tools %d" % [
 		Calendar.describe(sim.tick),
 		sim.weather.to_lower(),

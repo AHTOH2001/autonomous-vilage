@@ -2,6 +2,9 @@ class_name InspectorText
 extends RefCounted
 ## Describes a villager, building or tree in words, including why it does what it does.
 
+## More would not fit in the window.
+const OPTIONS_SHOWN: int = 4
+
 
 static func describe(sim: Simulation, subject: RefCounted) -> String:
 	if subject is Villager:
@@ -21,6 +24,42 @@ static func describe(sim: Simulation, subject: RefCounted) -> String:
 	return _describe_village(sim)
 
 
+## What the village as a whole makes of the player.
+static func describe_belief(sim: Simulation) -> String:
+	if sim.is_abandoned():
+		return "Nobody is left to notice you."
+	var awe: float = Faith.get_awe(sim)
+	if awe < 0.05:
+		return "They have not noticed you."
+	var opinion: float = Faith.get_opinion(sim)
+	var feeling: String = "do not know what to make of you"
+	if opinion > 0.45:
+		feeling = "trust you, and grow careless"
+	elif opinion > 0.12:
+		feeling = "are grateful to you"
+	elif opinion < -0.45:
+		feeling = "live in fear of you"
+	elif opinion < -0.12:
+		feeling = "are wary of you"
+	var who: String = "Nearly all" if awe > 0.6 else ("Many" if awe > 0.3 else "A few")
+	return "%s %s." % [who, feeling]
+
+
+static func _describe_villager_belief(villager: Villager) -> Array[String]:
+	if villager.memories.is_empty() and villager.awe < 0.05:
+		return []
+	var thought: String = "Suspects a spirit is at work"
+	if villager.awe < 0.15:
+		thought = "Does not believe in spirits"
+	elif villager.opinion > 0.12:
+		thought = "Trusts the spirit" if villager.opinion > 0.45 else "Is grateful to the spirit"
+	elif villager.opinion < -0.12:
+		thought = "Fears the spirit" if villager.opinion < -0.45 else "Is wary of the spirit"
+	var lines: Array[String] = ["\n[b]About you[/b]\n%s" % thought]
+	lines.append_array(villager.memories)
+	return lines
+
+
 static func _describe_village(sim: Simulation) -> String:
 	var lines: Array[String] = ["[b]The village[/b]"]
 	if sim.is_abandoned():
@@ -32,7 +71,7 @@ static func _describe_village(sim: Simulation) -> String:
 	lines.append("[b]Why[/b]\n%s" % sim.village_reason)
 	if sim.council.size() > 1 and not sim.is_abandoned():
 		lines.append("\n[b]What they weighed up[/b]")
-		for choice: VillageCouncil.Choice in sim.council:
+		for choice: VillageCouncil.Choice in sim.council.slice(0, OPTIONS_SHOWN):
 			lines.append("%d  %s" % [roundi(choice.score * 100.0), choice.label])
 	lines.append("\n%d born, %d buried" % [sim.births, sim.graves.size()])
 	if sim.followed_parent + sim.chose_own_way > 0:
@@ -83,6 +122,7 @@ static func _describe_villager(sim: Simulation, villager: Villager) -> String:
 		lines.append("Has no home")
 	if villager.job != Villager.Job.CHILD:
 		lines.append_array(_describe_working_life(villager))
+	lines.append_array(_describe_villager_belief(villager))
 	if villager.task != null:
 		lines.append_array([
 			"",
@@ -91,7 +131,7 @@ static func _describe_villager(sim: Simulation, villager: Villager) -> String:
 		])
 	if villager.options.size() > 1:
 		lines.append("\n[b]What they weighed up[/b]")
-		for option: VillagerTask in villager.options:
+		for option: VillagerTask in villager.options.slice(0, OPTIONS_SHOWN):
 			lines.append("%d  %s" % [roundi(option.score * 100.0), option.label])
 	return "\n".join(lines)
 

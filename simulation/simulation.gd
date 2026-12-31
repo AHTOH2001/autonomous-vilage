@@ -9,6 +9,10 @@ const SETTLERS: int = 8
 const STARTING_MEALS: int = 40
 const LOGS_PER_TREE: int = 3
 const PLAN_INTERVAL: int = 20
+const RICH_SOIL_MEALS: int = 1
+const RICH_SOIL_GROWTH: float = 1.15
+## Trees within this distance of the store count as the village's own wood.
+const WOODLAND_RADIUS: float = 16.0
 const WEAR_INTERVAL: int = 50
 ## How much longer food keeps in a village with a granary.
 const GRANARY_KEEPING: float = 2.0
@@ -39,9 +43,12 @@ var villagers: Array[Villager] = []
 var graves: Array[Grave] = []
 var storehouse: Building
 var felled_tree_ids: Dictionary[int, bool] = {}
-## How fast grain grows this year and how much each plot gives.
-var crop_growth: float = 1.0
-var meals_per_plot: int = 3
+## How wet this year is. Grain likes it best around CropPlot.BEST_MOISTURE.
+var moisture: float = 0.0
+## Cells with rich soil, and how many better harvests they still give.
+var rich_soil: Dictionary[Vector2i, int] = {}
+## The player's side of the world.
+var spirit: Spirit = Spirit.new()
 ## How many people the village thinks one field can feed. It is often wrong.
 var believed_people_per_field: float
 var weather: String = ""
@@ -100,6 +107,7 @@ func step() -> void:
 			bury(villager, "hunger")
 		else:
 			VillagerBody.act(self, villager)
+	spirit.recover()
 	_grow_crops()
 	_wear_down_buildings()
 	_spread_forest()
@@ -128,6 +136,31 @@ func add_tree(cell: Vector2i, planted_tick: int) -> ForestTree:
 			take_id(), cell, planted_tick, rng.randf_range(0.8, 1.25))
 	trees[cell] = tree
 	return tree
+
+
+func can_tree_grow(cell: Vector2i) -> bool:
+	if trees.has(cell) or not grid.is_walkable(cell) or _is_near_construction(cell, 2):
+		return false
+	for bush: BerryBush in bushes:
+		if bush.cell == cell:
+			return false
+	for rock: Rock in rocks:
+		if rock.cell == cell:
+			return false
+	for grave: Grave in graves:
+		if grave.cell == cell:
+			return false
+	return true
+
+
+func count_mature_trees_near_store() -> int:
+	var count: int = 0
+	var center: Vector2 = Vector2(storehouse.get_door_cell())
+	for tree: ForestTree in trees.values():
+		if (tree.get_stage(tick) == ForestTree.Stage.MATURE
+				and center.distance_to(Vector2(tree.cell)) <= WOODLAND_RADIUS):
+			count += 1
+	return count
 
 
 func fell_tree(tree: ForestTree) -> void:
@@ -292,8 +325,26 @@ func lost_much_grain() -> bool:
 
 
 func cut_plot(plot: CropPlot) -> Array[Item]:
+	var meals: int = get_plot_meals(plot)
 	plot.clear()
-	return _create_food(Item.Kind.GRAIN, plot.id, plot.cell, meals_per_plot)
+	if rich_soil.has(plot.cell):
+		rich_soil[plot.cell] -= 1
+		if rich_soil[plot.cell] <= 0:
+			rich_soil.erase(plot.cell)
+	return _create_food(Item.Kind.GRAIN, plot.id, plot.cell, meals)
+
+
+## How much a ripe plot gives.
+func get_plot_meals(plot: CropPlot) -> int:
+	return roundi(CropPlot.get_meals(plot.get_average_moisture())) + (
+			RICH_SOIL_MEALS if rich_soil.has(plot.cell) else 0)
+
+
+func count_rich_soil(rect: Rect2i) -> int:
+	var count: int = 0
+	for cell: Vector2i in rich_soil:
+		count += 1 if rect.has_point(cell) else 0
+	return count
 
 
 ## Grain can be sown until early summer. Later it would not ripen in time.
@@ -458,9 +509,10 @@ func is_site_free(rect: Rect2i) -> bool:
 
 ## A number that is the same only when two worlds are the same.
 func get_fingerprint() -> int:
-	var parts: Array = [tick, rng.state, history.size(), graves.size()]
+	var parts: Array = [tick, rng.state, history.size(), graves.size(), spirit.strength]
 	for villager: Villager in villagers:
-		parts.append_array([villager.name, villager.cell, villager.hunger, villager.health])
+		parts.append_array([villager.name, villager.cell, villager.hunger, villager.health,
+			villager.awe, villager.opinion])
 	for tree: ForestTree in trees.values():
 		parts.append_array([tree.id, tree.cell, tree.planted_tick, tree.felled_tick])
 	for building: Building in buildings:
@@ -496,6 +548,7 @@ func _start_season() -> void:
 		_starved_this_season = 0
 		if not change.is_empty():
 			log_event(change)
+		Faith.live_through_season(self)
 		Population.update_season(self)
 		if is_abandoned():
 			return
@@ -507,30 +560,28 @@ func _choose_weather() -> void:
 	var rain: float = rng.randfn(0.0, 1.0)
 	if rain < -0.8:
 		weather = "Dry"
-		crop_growth = 0.75
-		meals_per_plot = 1
+		moisture = -2.0
 	elif rain > 1.2:
 		weather = "Wet and cold"
-		crop_growth = 0.8
-		meals_per_plot = 2
+		moisture = 3.0
 	elif rain > 0.4:
 		weather = "Mild"
-		crop_growth = 1.15
-		meals_per_plot = 4
+		moisture = 1.0
 	else:
 		weather = "Ordinary"
-		crop_growth = 1.0
-		meals_per_plot = 3
+		moisture = 0.0
 
 
 func _grow_crops() -> void:
+	spirit.act_on_fields(self)
 	if Calendar.get_season(tick) == Calendar.Season.WINTER:
 		return
 	for field: Field in fields:
 		for plot: CropPlot in field.plots:
 			# Weeds do not spread evenly, so every plot needs care at a different time.
 			var weed_rate: float = 0.7 + plot.id % 7 * 0.1
-			if plot.grow(crop_growth, weed_rate):
+			var richness: float = RICH_SOIL_GROWTH if rich_soil.has(plot.cell) else 1.0
+			if plot.grow(moisture, weed_rate, richness):
 				plots_lost += 1
 
 
@@ -618,17 +669,5 @@ func _spread_forest() -> void:
 		return
 	var parent: ForestTree = trees.values()[rng.randi_range(0, trees.size() - 1)]
 	var cell: Vector2i = parent.cell + Vector2i(rng.randi_range(-2, 2), rng.randi_range(-2, 2))
-	if parent.get_stage(tick) != ForestTree.Stage.MATURE or trees.has(cell):
-		return
-	if not grid.is_walkable(cell) or _is_near_construction(cell, 2):
-		return
-	for bush: BerryBush in bushes:
-		if bush.cell == cell:
-			return
-	for rock: Rock in rocks:
-		if rock.cell == cell:
-			return
-	for grave: Grave in graves:
-		if grave.cell == cell:
-			return
-	add_tree(cell, tick)
+	if parent.get_stage(tick) == ForestTree.Stage.MATURE and can_tree_grow(cell):
+		add_tree(cell, tick)

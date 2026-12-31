@@ -4,7 +4,7 @@ extends RefCounted
 
 enum Kind {
 	EAT, FORAGE, HARVEST, WEED, SOW, STORE_FOOD, BUILD, REPAIR, SUPPLY_SITE,
-	STORE_GOODS, TAKE_TOOL, MINE, FORGE, FELL_TREE, PLANT_TREE, REST
+	STORE_GOODS, TAKE_TOOL, MINE, FORGE, FELL_TREE, PLANT_TREE, PRAY, REST
 }
 
 var kind: Kind
@@ -32,4 +32,4 @@ func _init(task_kind: Kind, task_score: float, task_label: String, why: String) 
 
 
 func is_working() -> bool:
-	return ticks_worked > 0.0 and kind != Kind.REST and kind != Kind.EAT
+	return ticks_worked > 0.0 and kind != Kind.REST and kind != Kind.PRAY and kind != Kind.EAT

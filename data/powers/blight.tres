@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="PowerDefinition" format=3]
+
+[ext_resource type="Script" path="res://simulation/power_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+kind = 4
+display_name = "Blight"
+description = "Kills every crop and strips every berry bush at once, and spoils rich soil."
+spoken_name = "blight"
+cost = 35.0
+radius = 4.0
+duration_ticks = 60
+works_in_winter = false
+strangeness = 0.25
+color = Color(0.72, 0.42, 0.78, 1)
