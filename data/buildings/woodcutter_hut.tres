@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="BuildingDefinition" format=3]
+
+[ext_resource type="Script" path="res://simulation/building_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"woodcutter_hut"
+display_name = "Woodcutter's hut"
+size = Vector2i(2, 2)
+logs_per_stage = PackedInt32Array(1, 2, 2, 1)
+work_per_stage = PackedInt32Array(60, 80, 80, 60)
+residents = 0
+roof_color = Color(0.36, 0.5, 0.34, 1)

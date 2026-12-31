@@ -24,7 +24,7 @@ the top of the screen. Type a seed there to replay the same map.
 | `data/` | Building recipes as Godot resources. Change a cost here, not in code. |
 | `view/` | Draws the simulation and moves the camera. Never changes the simulation. |
 | `ui/` | The panels and buttons. |
-| `main/` | Connects the parts and runs the clock. |
+| `game/` | Connects the parts and runs the clock. |
 | `tests/` | Checks that run without a screen. |
 
 The simulation moves in fixed ticks and uses one seeded random generator. The same seed
