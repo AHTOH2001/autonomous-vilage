@@ -4,6 +4,8 @@ extends Node
 const POWER_ACTIONS: Array[StringName] = [
 	&"power_1", &"power_2", &"power_3", &"power_4", &"power_5",
 ]
+## The right button also drags the camera, so a small slip still counts as a click.
+const CLICK_SLIP: float = 6.0
 const SPEEDS: Array[float] = [0.0, 1.0, 3.0, 10.0, 30.0]
 ## Caps the work in one frame, so a slow computer slows down instead of freezing.
 const MAX_TICKS_PER_FRAME: int = 20
@@ -12,6 +14,7 @@ var _sim: Simulation
 var _speed_index: int = 1
 var _speed_before_pause: int = 1
 var _pending_ticks: float = 0.0
+var _right_press_position: Vector2
 
 @onready var _world_view: WorldView = %WorldView
 @onready var _camera: CameraRig = %CameraRig
@@ -50,6 +53,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_set_speed(4)
 	elif event.is_action_pressed(&"select"):
 		_act_at(_get_world_point(event))
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
+		_handle_right_button(event)
 	elif event.is_action_pressed(&"cancel"):
 		_world_view.aiming = null
 	else:
@@ -69,6 +74,14 @@ func _act_at(point: Vector2) -> void:
 	if _world_view.aiming == null:
 		_world_view.selected = _world_view.find_at(point)
 	elif _sim.spirit.use_power(_sim, _world_view.aiming, WorldView.get_cell(point)):
+		_world_view.aiming = null
+
+
+## A right click puts the chosen power away. Dragging the camera does not.
+func _handle_right_button(event: InputEventMouseButton) -> void:
+	if event.pressed:
+		_right_press_position = event.position
+	elif event.position.distance_to(_right_press_position) <= CLICK_SLIP:
 		_world_view.aiming = null
 
 

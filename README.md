@@ -14,7 +14,7 @@ the top of the screen. Type a seed there to replay the same map.
 | Mouse wheel | Zoom |
 | Space | Pause |
 | 1, 2, 3, 4 | Speed |
-| Z, X, C, V, B, or the buttons on the left | Choose a power, then left click to use it. Escape puts it away. |
+| Z, X, C, V, B, or the buttons on the left | Choose a power, then left click to use it. Right click or Escape puts it away. |
 | Left click | Inspect anything: people, buildings, fields, trees, rich soil, lakes, wolves |
 
 ## How it is organised
