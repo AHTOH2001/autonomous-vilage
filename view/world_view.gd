@@ -41,6 +41,9 @@ const RICH_SOIL: Color = Color(0.3, 0.42, 0.14)
 const THANKFUL: Color = Color(0.6, 0.95, 0.5)
 const AFRAID: Color = Color(1.0, 0.45, 0.35)
 const STORM_STREAKS: int = 700
+## Movement of rain and snow in a storm, in pixels per tick.
+const RAIN_VELOCITY: Vector2 = Vector2(12, 16)
+const SNOW_VELOCITY: Vector2 = Vector2(4, 3)
 const RAIN_DROPS: int = 70
 const FLOOD_WATER: Color = Color(0.33, 0.52, 0.66, 0.72)
 const FIRE_COLORS: Array[Color] = [
@@ -356,6 +359,15 @@ func _draw_wolf(wolf: Wolf) -> void:
 		draw_circle(point + forward * 8.5 + forward.orthogonal() * side * 1.6, 0.9, HIGHLIGHT)
 
 
+## Every drop crosses the whole map at its own speed and comes back in on the other side,
+## so that the rain stays even everywhere.
+static func get_drop_position(
+		index: int, time: float, area: Vector2, velocity: Vector2) -> Vector2:
+	var start: Vector2 = Vector2(hash(index * 3) % 10000, hash(index * 11) % 10000) / 10000.0
+	var speed: float = 0.8 + float(hash(index * 17) % 100) / 250.0
+	return (area * start + velocity * speed * time).posmodv(area)
+
+
 ## A storm darkens the whole map. Lightning shows where it struck.
 func _draw_storm() -> void:
 	var storm: StormDanger = _sim.dangers.storm
@@ -367,9 +379,8 @@ func _draw_storm() -> void:
 		draw_rect(world, Color(0.1, 0.13, 0.2, 0.36 * strength))
 		var is_snow: bool = Calendar.get_season(_sim.tick) == Calendar.Season.WINTER
 		for index: int in STORM_STREAKS if storm.is_raining(_sim) else STORM_STREAKS / 5:
-			var place: Vector2 = Vector2(hash(index * 3) % 10000, hash(index * 11) % 10000) / 10000.0
-			var blown: float = fmod(time / (24.0 if is_snow else 12.0) + place.y, 1.0)
-			var tip: Vector2 = world.size * place + Vector2(90, 60) * blown
+			var tip: Vector2 = world.position + get_drop_position(
+					index, time, world.size, SNOW_VELOCITY if is_snow else RAIN_VELOCITY)
 			if is_snow:
 				draw_circle(tip, 2.0, Color(1, 1, 1, 0.8 * strength))
 			else:

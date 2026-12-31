@@ -4,6 +4,9 @@ extends SceneTree
 
 const SEEDS: Array[int] = [1, 7, 42, 1234, 80085]
 const YEARS: int = 6
+## Enough drops to tell a dense band from chance.
+const TEST_DROPS: int = 8000
+const RAIN_BANDS: int = 16
 
 var _failures: int = 0
 var _reported: Dictionary[String, bool] = {}
@@ -35,6 +38,7 @@ func _init() -> void:
 	_test_rain_puts_out_fire()
 	_test_flood_ruins_and_enriches()
 	_test_storms_break_what_is_worn()
+	_test_storm_rain_falls_evenly()
 	_test_sickness_has_causes_and_spreads()
 	_test_wolves_hunt_the_lonely_and_fear_groups()
 	print("All tests passed." if _failures == 0 else "%d checks failed." % _failures)
@@ -443,6 +447,24 @@ func _test_storms_break_what_is_worn() -> void:
 	_check(sound.condition < 1.0, "a storm damages buildings")
 	_check(0.4 - worn.condition > 1.0 - sound.condition, "worn buildings suffer more")
 	_check(sim.felled_tree_ids.size() == sim.stumps.size(), "blown down trees leave logs and a stump")
+
+
+## Rain once bunched up in a band that crawled up the map.
+func _test_storm_rain_falls_evenly() -> void:
+	var area: Vector2 = Vector2(Simulation.MAP_SIZE) * WorldView.CELL_SIZE
+	var fullest: int = 0
+	for time: int in range(0, 60, 5):
+		var bands: PackedInt32Array = PackedInt32Array()
+		bands.resize(RAIN_BANDS)
+		for index: int in TEST_DROPS:
+			var drop: Vector2 = WorldView.get_drop_position(
+					index, time, area, WorldView.RAIN_VELOCITY)
+			bands[mini(int(drop.y / area.y * RAIN_BANDS), RAIN_BANDS - 1)] += 1
+		for amount: int in bands:
+			fullest = maxi(fullest, amount)
+	var average: float = float(TEST_DROPS) / RAIN_BANDS
+	print("fullest band of rain holds %.2f times the average" % (fullest / average))
+	_check(fullest < average * 1.25, "storm rain falls evenly over the map")
 
 
 func _test_sickness_has_causes_and_spreads() -> void:
