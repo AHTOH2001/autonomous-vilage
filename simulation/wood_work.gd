@@ -13,8 +13,8 @@ static func fell_tree(sim: Simulation, villager: Villager) -> void:
 	if villager.task.step == 0:
 		VillagerBody.go_to(sim, villager, tree.cell, true)
 		return
-	var has_hut: bool = sim.count_buildings(VillagePlanner.HUT.id) > 0
-	var effort: float = VillagerBody.get_effort(sim, villager)
+	var has_hut: bool = sim.count_buildings(VillageCouncil.HUT.id) > 0
+	var effort: float = VillagerBody.spend_effort(sim, villager)
 	villager.task.ticks_worked += effort
 	tree.chopped += effort
 	if tree.chopped >= (FELL_TICKS_WITH_HUT if has_hut else FELL_TICKS):
@@ -41,9 +41,9 @@ static func supply_site(sim: Simulation, villager: Villager) -> void:
 				VillagerBody.pick_up(villager, item)
 			VillagerBody.go_to(sim, villager, building.get_door_cell())
 		_:
-			building.logs_on_the_way -= villager.carried.size()
+			building.on_the_way[villager.task.cargo] -= villager.carried.size()
 			for item: Item in villager.carried:
-				sim.use_log(item, building)
+				sim.build_in(item, building)
 			villager.carried.clear()
 			VillagerBody.finish(villager)
 
@@ -55,7 +55,7 @@ static func build(sim: Simulation, villager: Villager) -> void:
 	elif not building.can_be_worked_on():
 		VillagerBody.finish(villager)
 	else:
-		var effort: float = VillagerBody.get_effort(sim, villager)
+		var effort: float = VillagerBody.spend_effort(sim, villager)
 		villager.task.ticks_worked += effort
 		if building.add_work(effort):
 			sim.finish_stage(building)
@@ -76,7 +76,7 @@ static func repair(sim: Simulation, villager: Villager) -> void:
 				VillagerBody.abandon(villager)
 			elif VillagerBody.work(sim, villager, REPAIR_TICKS):
 				building.mend()
-				sim.use_up_log(villager.carried.pop_back())
+				sim.use_up(villager.carried.pop_back())
 				VillagerBody.finish(villager)
 
 

@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="BuildingDefinition" format=3]
+
+[ext_resource type="Script" path="res://simulation/building_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"miners_lodge"
+display_name = "Miner's lodge"
+size = Vector2i(2, 2)
+logs_per_stage = PackedInt32Array(2, 2, 2, 2)
+stones_per_stage = PackedInt32Array(0, 0, 0, 0)
+work_per_stage = PackedInt32Array(90, 120, 120, 90)
+residents = 0
+trade = 5
+roof_color = Color(0.42, 0.46, 0.55, 1)

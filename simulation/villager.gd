@@ -2,7 +2,7 @@ class_name Villager
 extends RefCounted
 ## One person: their body, family, work and what they are doing now.
 
-enum Job { CHILD, FORAGER, FARMER, WOODCUTTER, BUILDER }
+enum Job { CHILD, FORAGER, FARMER, WOODCUTTER, BUILDER, MINER, SMITH }
 enum Sex { FEMALE, MALE }
 
 const JOB_NAMES: Dictionary[Job, String] = {
@@ -11,6 +11,8 @@ const JOB_NAMES: Dictionary[Job, String] = {
 	Job.FARMER: "Farmer",
 	Job.WOODCUTTER: "Woodcutter",
 	Job.BUILDER: "Builder",
+	Job.MINER: "Miner",
+	Job.SMITH: "Smith",
 }
 ## From this age they look for berries when they are hungry.
 const SELF_RELIANT_AGE: int = 4
@@ -19,8 +21,12 @@ const ADULT_AGE: int = 14
 ## How fast people work in a trade that is not theirs, and when they are new to their own.
 const UNTRAINED: float = 0.4
 const NEWCOMER: float = 0.6
+const TAUGHT_BY_PARENT: float = 0.8
 const YEARS_TO_MASTER: float = 3.0
-const LOG_LIMIT: int = 2
+## A tool speeds up its owner's own trade until it is worn out.
+const TOOL_BONUS: float = 1.4
+const TOOL_LIFE: float = 3000.0
+const HEAVY_LIMIT: int = 2
 const FOOD_LIMIT: int = 6
 const TICKS_PER_CELL: float = 4.0
 const LOADED_SLOWDOWN: float = 1.25
@@ -52,6 +58,14 @@ var toughness: float = 1.0
 ## How willing they are to do work that is not their own trade.
 var helpfulness: float = 0.3
 var job_start_tick: int = 0
+## Why they have this job, and the parent they learned it from, if any.
+var job_reason: String = ""
+var follows: Villager
+var workplace: Building
+## Ticks of work left in their tool.
+var tool_life: float = 0.0
+## How long they went without food as a child. It shapes who they become.
+var starving_ticks_as_child: int = 0
 
 var cell: Vector2i
 var path: Array[Vector2i] = []
@@ -83,6 +97,10 @@ func is_adult(tick: int) -> bool:
 	return get_age(tick) >= ADULT_AGE
 
 
+func get_job_name() -> String:
+	return JOB_NAMES[job]
+
+
 func take_job(new_job: Job, tick: int) -> void:
 	job = new_job
 	job_start_tick = tick
@@ -94,8 +112,14 @@ func get_efficiency(trade: Job, tick: int) -> float:
 		return 1.0
 	if trade != job:
 		return UNTRAINED
+	return get_skill(tick) * (TOOL_BONUS if tool_life > 0.0 else 1.0)
+
+
+## From NEWCOMER to 1 for a master. People taught by a parent start higher.
+func get_skill(tick: int) -> float:
 	var years: float = float(tick - job_start_tick) / Calendar.TICKS_PER_YEAR
-	return lerpf(NEWCOMER, 1.0, clampf(years / YEARS_TO_MASTER, 0.0, 1.0))
+	var start: float = NEWCOMER if follows == null else TAUGHT_BY_PARENT
+	return lerpf(start, 1.0, clampf(years / YEARS_TO_MASTER, 0.0, 1.0))
 
 
 func is_hungry() -> bool:
@@ -121,6 +145,8 @@ func live(tick: int) -> void:
 		appetite *= COLD_APPETITE
 	hunger = minf(hunger + appetite / TICKS_TO_STARVING, 1.0)
 	if is_starving():
+		if job == Job.CHILD:
+			starving_ticks_as_child += 1
 		health -= 1.0 / (TICKS_TO_DEATH * toughness)
 	else:
 		health = minf(health + 1.0 / TICKS_TO_RECOVER, 1.0)

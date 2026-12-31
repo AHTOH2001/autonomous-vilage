@@ -17,7 +17,7 @@ static func add_to(
 
 static func _consider_felling(
 		sim: Simulation, villager: Villager, options: Array[VillagerTask]) -> void:
-	var shortage: int = sim.get_log_demand(LOG_RESERVE) - sim.get_log_supply()
+	var shortage: int = LOG_RESERVE + sim.get_site_demand(Item.Kind.LOG) - sim.get_log_supply()
 	if shortage <= 0:
 		return
 	var tree: ForestTree = _find_nearest_tree(sim, villager, sim.trees.values(), ForestTree.Stage.MATURE)
@@ -68,15 +68,16 @@ static func _consider_storing(
 	if nearest == null:
 		return
 	var option: VillagerTask = VillagerTask.new(
-			VillagerTask.Kind.STORE_LOGS,
+			VillagerTask.Kind.STORE_GOODS,
 			(1.05 - VillagerMind.get_travel_cost(villager.cell, nearest.cell))
 					* VillagerMind.get_will(sim, villager, Villager.Job.WOODCUTTER),
-			"Bring logs to the storehouse", "Logs are lying where a tree was felled.")
+			"Bring %s to the storehouse" % Item.KIND_NAMES[nearest.kind],
+			"Useful things are lying on the ground.")
 	option.trade = Villager.Job.WOODCUTTER
 	option.target_cell = nearest.cell
 	for item: Item in sim.items:
 		if (item.place == Item.Place.GROUND and not item.is_food() and item.is_free()
-				and item.cell == nearest.cell and option.claims.size() < Villager.LOG_LIMIT):
+				and item.cell == nearest.cell and option.claims.size() < Villager.HEAVY_LIMIT):
 			option.claims.append(item)
 	options.append(option)
 
@@ -84,27 +85,36 @@ static func _consider_storing(
 static func _consider_supplying(
 		sim: Simulation, villager: Villager, options: Array[VillagerTask]) -> void:
 	for building: Building in sim.buildings:
-		var missing: int = building.get_missing_logs() - building.logs_on_the_way
-		if missing <= 0:
-			continue
-		var available: Array[Claimable] = []
-		for item: Item in sim.items:
-			if (item.place == Item.Place.STORED and not item.is_food() and item.is_free()
-					and available.size() < mini(missing, Villager.LOG_LIMIT)):
-				available.append(item)
-		if available.is_empty():
-			return
-		var store_door: Vector2i = sim.storehouse.get_door_cell()
-		var option: VillagerTask = VillagerTask.new(
-				VillagerTask.Kind.SUPPLY_SITE,
-				(1.0 - VillagerMind.get_travel_cost(villager.cell, store_door))
-						* VillagerMind.get_will(sim, villager, Villager.Job.BUILDER),
-				"Bring logs to the %s" % building.definition.display_name.to_lower(),
-				"The %s needs %d more logs." % [building.get_stage_name(), missing])
-		option.trade = Villager.Job.BUILDER
-		option.building = building
-		option.claims = available
-		options.append(option)
+		for kind: Item.Kind in Building.MATERIALS:
+			var missing: int = building.get_missing(kind) - building.on_the_way.get(kind, 0)
+			if missing > 0:
+				_consider_bringing(sim, villager, options, building, kind, missing)
+
+
+static func _consider_bringing(
+		sim: Simulation, villager: Villager, options: Array[VillagerTask],
+		building: Building, kind: Item.Kind, missing: int) -> void:
+	var available: Array[Claimable] = []
+	for item: Item in sim.items:
+		if (item.place == Item.Place.STORED and item.kind == kind and item.is_free()
+				and available.size() < mini(missing, Villager.HEAVY_LIMIT)):
+			available.append(item)
+	if available.is_empty():
+		return
+	var store_door: Vector2i = sim.storehouse.get_door_cell()
+	var option: VillagerTask = VillagerTask.new(
+			VillagerTask.Kind.SUPPLY_SITE,
+			(1.0 - VillagerMind.get_travel_cost(villager.cell, store_door))
+					* VillagerMind.get_will(sim, villager, Villager.Job.BUILDER),
+			"Bring %s to the %s" % [
+				Item.KIND_NAMES[kind], building.definition.display_name.to_lower()],
+			"The %s still needs %d %s." % [
+				building.get_stage_name(), missing, Item.KIND_NAMES[kind]])
+	option.trade = Villager.Job.BUILDER
+	option.building = building
+	option.cargo = kind
+	option.claims = available
+	options.append(option)
 
 
 static func _consider_building(
@@ -117,7 +127,7 @@ static func _consider_building(
 				(1.0 - VillagerMind.get_travel_cost(villager.cell, building.get_door_cell()))
 						* VillagerMind.get_will(sim, villager, Villager.Job.BUILDER),
 				"Work on the %s" % building.definition.display_name.to_lower(),
-				"All logs for the %s have arrived." % building.get_stage_name())
+				"Everything for the %s has arrived." % building.get_stage_name())
 		option.trade = Villager.Job.BUILDER
 		option.building = building
 		options.append(option)
@@ -136,7 +146,7 @@ static func _consider_repairing(
 			worst = building
 	if worst == null:
 		return
-	var timber: Item = sim.find_stored_log()
+	var timber: Item = sim.find_stored(Item.Kind.LOG)
 	if timber == null:
 		return
 	var option: VillagerTask = VillagerTask.new(

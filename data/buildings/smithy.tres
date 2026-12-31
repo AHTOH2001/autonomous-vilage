@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="BuildingDefinition" format=3]
+
+[ext_resource type="Script" path="res://simulation/building_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"smithy"
+display_name = "Smithy"
+size = Vector2i(2, 2)
+logs_per_stage = PackedInt32Array(1, 2, 2, 2)
+stones_per_stage = PackedInt32Array(4, 0, 4, 0)
+work_per_stage = PackedInt32Array(120, 150, 180, 120)
+residents = 0
+trade = 6
+roof_color = Color(0.3, 0.29, 0.33, 1)

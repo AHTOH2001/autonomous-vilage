@@ -3,7 +3,8 @@ extends RefCounted
 ## Something a villager could do, how much they want to, and how far along they are.
 
 enum Kind {
-	EAT, FORAGE, HARVEST, WEED, SOW, STORE_FOOD, BUILD, REPAIR, SUPPLY_SITE, STORE_LOGS, FELL_TREE, PLANT_TREE, REST
+	EAT, FORAGE, HARVEST, WEED, SOW, STORE_FOOD, BUILD, REPAIR, SUPPLY_SITE,
+	STORE_GOODS, TAKE_TOOL, MINE, FORGE, FELL_TREE, PLANT_TREE, REST
 }
 
 var kind: Kind
@@ -14,6 +15,8 @@ var trade: Villager.Job = Villager.Job.CHILD
 var reason: String
 var target_cell: Vector2i
 var building: Building
+## What a carrying task is about.
+var cargo: Item.Kind = Item.Kind.LOG
 ## Everything this task keeps others from using: a tree, a bush, plots or items.
 var claims: Array[Claimable] = []
 ## Which part of the task the villager has reached.

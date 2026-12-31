@@ -4,11 +4,14 @@ extends RefCounted
 
 const TICKS_PER_SECOND: int = 10
 const MAP_SIZE: Vector2i = Vector2i(64, 44)
+## Grown settlers. The first couple also brings two children.
 const SETTLERS: int = 8
-const STARTING_MEALS: int = 34
+const STARTING_MEALS: int = 40
 const LOGS_PER_TREE: int = 3
 const PLAN_INTERVAL: int = 20
 const WEAR_INTERVAL: int = 50
+## How much longer food keeps in a village with a granary.
+const GRANARY_KEEPING: float = 2.0
 ## Chance each tick that one random tree tries to seed a neighbour.
 const SEEDING_CHANCE: float = 0.012
 ## The village tries to store this many meals for each person.
@@ -24,6 +27,7 @@ var grid: WorldGrid
 var trees: Dictionary[Vector2i, ForestTree] = {}
 ## Stumps that have not been replanted.
 var stumps: Array[ForestTree] = []
+var rocks: Array[Rock] = []
 var bushes: Array[BerryBush] = []
 var fields: Array[Field] = []
 ## Every log, plus food that is not in the store. Logs built into a house move there.
@@ -43,8 +47,7 @@ var believed_people_per_field: float
 var weather: String = ""
 var village_goal: String = ""
 var village_reason: String = ""
-## After finding no room to build, the village waits before it looks again.
-var next_site_search_tick: int = 0
+var next_council_tick: int = 0
 var history: Array[String] = []
 var births: int = 0
 ## How many adults there are in each trade.
@@ -54,9 +57,20 @@ var plots_sown: int = 0
 var plots_lost: int = 0
 ## Share of the last harvest that was lost.
 var grain_loss: float = 0.0
-var logs_used_up: int = 0
+## How many pieces of each kind were ever made or used up.
+var created: Dictionary[Item.Kind, int] = {}
+var used_up: Dictionary[Item.Kind, int] = {}
+var spoiled_last_year: int = 0
+var character: VillageCharacter
+## What the council weighed up at its last meeting, best first.
+var council: Array[VillageCouncil.Choice] = []
+## Young people who took up a parent's trade, and those who did not.
+var followed_parent: int = 0
+var chose_own_way: int = 0
 var deaths: Dictionary[String, int] = {}
 var _next_id: int = 0
+var _spoiled_this_year: int = 0
+var _starved_this_season: int = 0
 
 
 func _init(seed_number: int) -> void:
@@ -69,9 +83,10 @@ func _init(seed_number: int) -> void:
 	grid.block(storehouse.get_rect())
 	for index: int in STARTING_MEALS:
 		store_item(_add_item(Item.Kind.GRAIN, -1, storehouse.get_door_cell()))
+	character = VillageCharacter.new(rng)
 	believed_people_per_field = rng.randf_range(6.0, 12.0)
 	Population.create_settlers(self, SETTLERS)
-	log_event("%d people set up camp with food for one season." % SETTLERS)
+	log_event("%d people set up camp with food for one season." % villagers.size())
 
 
 func step() -> void:
@@ -128,53 +143,96 @@ func replant(stump: ForestTree) -> void:
 	add_tree(stump.cell, tick).planted_by_villager = true
 
 
-func use_log(item: Item, building: Building) -> void:
+func build_in(item: Item, building: Building) -> void:
 	item.place = Item.Place.IN_BUILDING
 	item.claimed_by = -1
-	building.logs.append(item)
+	building.materials.append(item)
 	items.erase(item)
 
 
-## Spends a log on a repair. It does not come back.
-func use_up_log(item: Item) -> void:
+## Spends something for good, such as a log on a repair.
+func use_up(item: Item) -> void:
 	items.erase(item)
-	logs_used_up += 1
+	used_up[item.kind] = used_up.get(item.kind, 0) + 1
 
 
-## An unclaimed log in the store, or null.
-func find_stored_log() -> Item:
+## An unclaimed piece in the store, or null.
+func find_stored(kind: Item.Kind) -> Item:
 	for item: Item in items:
-		if item.place == Item.Place.STORED and item.is_free():
+		if item.kind == kind and item.place == Item.Place.STORED and item.is_free():
 			return item
 	return null
 
 
-func count_logs(place: Item.Place) -> int:
+## Pieces that are not built in, wherever they are.
+func count_items(kind: Item.Kind) -> int:
 	var count: int = 0
 	for item: Item in items:
-		if item.place == place and not item.is_food():
-			count += 1
+		count += 1 if item.kind == kind else 0
 	return count
 
 
-## Logs the village would like to have: unfinished buildings plus a reserve.
-func get_log_demand(reserve: int) -> int:
-	var demand: int = reserve
+func count_placed(kind: Item.Kind, place: Item.Place) -> int:
+	var count: int = 0
+	for item: Item in items:
+		count += 1 if item.kind == kind and item.place == place else 0
+	return count
+
+
+## Pieces that unfinished buildings still need.
+func get_site_demand(kind: Item.Kind) -> int:
+	var demand: int = 0
 	for building: Building in buildings:
-		demand += building.get_remaining_logs()
+		demand += building.get_remaining(kind)
 	return demand
 
 
 ## Loose logs plus those from trees that are being felled right now.
 func get_log_supply() -> int:
-	var supply: int = 0
-	for item: Item in items:
-		if not item.is_food():
-			supply += 1
+	var supply: int = count_items(Item.Kind.LOG)
 	for villager: Villager in villagers:
 		if villager.task != null and villager.task.kind == VillagerTask.Kind.FELL_TREE:
 			supply += LOGS_PER_TREE
 	return supply
+
+
+# --- Rock and tools ---
+
+
+func add_rock(cell: Vector2i, kind: Item.Kind) -> void:
+	rocks.append(Rock.new(take_id(), cell, kind))
+
+
+func has_rock(kind: Item.Kind) -> bool:
+	return rocks.any(func(rock: Rock) -> bool: return rock.yields == kind)
+
+
+## The nearest unclaimed rock of a kind, or null.
+func find_rock(from: Vector2i, kind: Item.Kind) -> Rock:
+	var nearest: Rock = null
+	var nearest_distance: float = INF
+	for rock: Rock in rocks:
+		if rock.yields != kind or not rock.is_free():
+			continue
+		var distance: float = Vector2(from).distance_squared_to(Vector2(rock.cell))
+		if distance < nearest_distance:
+			nearest_distance = distance
+			nearest = rock
+	return nearest
+
+
+func break_rock(rock: Rock, pieces: int) -> Array[Item]:
+	var broken: Array[Item] = []
+	for index: int in mini(pieces, rock.pieces_left):
+		broken.append(_add_item(rock.yields, rock.id, rock.cell))
+	rock.pieces_left -= broken.size()
+	if rock.pieces_left <= 0:
+		rocks.erase(rock)
+	return broken
+
+
+func create_tool(smithy: Building) -> Item:
+	return _add_item(Item.Kind.TOOL, smithy.id, smithy.get_door_cell())
 
 
 # --- Food ---
@@ -308,6 +366,8 @@ func bury(villager: Villager, cause: String) -> void:
 	if villager.partner != null:
 		villager.partner.partner = null
 	deaths[cause] = deaths.get(cause, 0) + 1
+	if cause == "hunger":
+		_starved_this_season += 1
 	graves.append(Grave.new(villager, cause, _find_grave_cell(), tick))
 	log_event("%s dies of %s, aged %d." % [villager.name, cause, villager.get_age(tick)])
 	if is_abandoned():
@@ -334,6 +394,20 @@ func place_building(definition: BuildingDefinition, origin: Vector2i) -> void:
 func finish_stage(building: Building) -> void:
 	if building.is_complete():
 		log_event("The %s is finished." % building.definition.display_name.to_lower())
+
+
+## True if there is one, finished or still being built.
+func has_building(definition: BuildingDefinition) -> bool:
+	return buildings.any(func(building: Building) -> bool:
+			return building.definition == definition and not building.is_ruin)
+
+
+## A finished building of one kind, or null.
+func find_building(definition: BuildingDefinition) -> Building:
+	for building: Building in buildings:
+		if building.definition == definition and building.is_complete():
+			return building
+	return null
 
 
 ## Finished buildings of one kind.
@@ -363,6 +437,9 @@ func is_site_free(rect: Rect2i) -> bool:
 				return false
 	for bush: BerryBush in bushes:
 		if rect.has_point(bush.cell):
+			return false
+	for rock: Rock in rocks:
+		if border.has_point(rock.cell):
 			return false
 	for grave: Grave in graves:
 		if rect.has_point(grave.cell):
@@ -408,11 +485,20 @@ func _start_season() -> void:
 				log_event("%d of %d sown plots were lost." % [plots_lost, plots_sown])
 			plots_sown = 0
 			plots_lost = 0
+			spoiled_last_year = _spoiled_this_year
+			_spoiled_this_year = 0
 	_spoil_food()
 	if is_abandoned():
 		return
 	if tick > 0:
+		var change: String = character.live_through_season(
+				rng, is_food_critical(), get_store_fullness() > 0.5, _starved_this_season)
+		_starved_this_season = 0
+		if not change.is_empty():
+			log_event(change)
 		Population.update_season(self)
+		if is_abandoned():
+			return
 	VillagePlanner.plan_season(self)
 
 
@@ -462,7 +548,8 @@ func _wear_down_buildings() -> void:
 
 
 func _collapse(building: Building) -> void:
-	logs_used_up += building.collapse().size()
+	for item: Item in building.collapse():
+		used_up[item.kind] = used_up.get(item.kind, 0) + 1
 	for villager: Villager in villagers:
 		if villager.home == building:
 			villager.home = null
@@ -471,9 +558,11 @@ func _collapse(building: Building) -> void:
 
 func _spoil_food() -> void:
 	var had: int = larder.size()
+	var keeping: float = GRANARY_KEEPING if find_building(VillageCouncil.GRANARY) != null else 1.0
 	larder = larder.filter(func(item: Item) -> bool:
-			return not item.is_free() or not item.is_spoiled(tick))
+			return not item.is_free() or not item.is_spoiled(tick, keeping))
 	var spoiled: int = had - larder.size()
+	_spoiled_this_year += spoiled
 	if spoiled >= 25:
 		log_event("%d meals have spoiled." % spoiled)
 
@@ -488,6 +577,7 @@ func _create_food(kind: Item.Kind, source: int, cell: Vector2i, amount: int) -> 
 func _add_item(kind: Item.Kind, source: int, cell: Vector2i) -> Item:
 	var item: Item = Item.new(kind, source, cell, tick)
 	items.append(item)
+	created[kind] = created.get(kind, 0) + 1
 	return item
 
 
@@ -498,6 +588,8 @@ func _find_grave_cell() -> Vector2i:
 		taken[grave.cell] = true
 	for bush: BerryBush in bushes:
 		taken[bush.cell] = true
+	for rock: Rock in rocks:
+		taken[rock.cell] = true
 	var start: Vector2i = graves[0].cell if not graves.is_empty() else (
 			storehouse.get_door_cell() + Vector2i(rng.randi_range(-9, 9), 9))
 	for radius: int in range(0, 20):
@@ -532,6 +624,9 @@ func _spread_forest() -> void:
 		return
 	for bush: BerryBush in bushes:
 		if bush.cell == cell:
+			return
+	for rock: Rock in rocks:
+		if rock.cell == cell:
 			return
 	for grave: Grave in graves:
 		if grave.cell == cell:
