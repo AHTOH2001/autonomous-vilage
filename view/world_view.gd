@@ -25,12 +25,16 @@ const SPROUT: Color = Color(0.55, 0.7, 0.28)
 const WEED: Color = Color(0.2, 0.36, 0.16)
 const RIPE_GRAIN: Color = Color(0.91, 0.75, 0.3)
 const STONE: Color = Color(0.68, 0.68, 0.66)
+const ORE: Color = Color(0.72, 0.45, 0.3)
+const IRON: Color = Color(0.38, 0.42, 0.48)
 const JOB_COLORS: Dictionary[Villager.Job, Color] = {
 	Villager.Job.CHILD: Color(0.93, 0.9, 0.82),
 	Villager.Job.FORAGER: Color(0.55, 0.3, 0.6),
 	Villager.Job.FARMER: Color(0.36, 0.55, 0.2),
 	Villager.Job.WOODCUTTER: Color(0.72, 0.25, 0.2),
 	Villager.Job.BUILDER: Color(0.9, 0.62, 0.17),
+	Villager.Job.MINER: Color(0.35, 0.45, 0.68),
+	Villager.Job.SMITH: Color(0.24, 0.22, 0.26),
 }
 ## How each season tints the land and the leaves.
 const LAND_TINTS: Dictionary[Calendar.Season, Color] = {
@@ -95,6 +99,9 @@ func find_at(point: Vector2) -> RefCounted:
 	for bush: BerryBush in _sim.bushes:
 		if bush.cell == cell:
 			return bush
+	for rock: Rock in _sim.rocks:
+		if rock.cell == cell:
+			return rock
 	for grave: Grave in _sim.graves:
 		if grave.cell == cell:
 			return grave
@@ -118,6 +125,8 @@ func _draw() -> void:
 		_draw_grave(grave)
 	for bush: BerryBush in _sim.bushes:
 		_draw_bush(bush)
+	for rock: Rock in _sim.rocks:
+		_draw_rock(rock)
 	for tree: ForestTree in _sim.trees.values():
 		_draw_tree(tree)
 	_draw_loose_items()
@@ -197,6 +206,22 @@ func _draw_bush(bush: BerryBush) -> void:
 			draw_circle(center + spot, 1.8, RIPE_BERRY)
 
 
+func _draw_rock(rock: Rock) -> void:
+	var center: Vector2 = get_cell_center(Vector2(rock.cell))
+	var size: float = lerpf(0.45, 1.0, float(rock.pieces_left) / Rock.PIECES)
+	var shade: float = float(rock.id % 4) * 0.05
+	draw_circle(center + Vector2(2, 4), 10.0 * size, SHADOW)
+	var outline: PackedVector2Array = PackedVector2Array()
+	for index: int in 7:
+		var reach: float = (9.0 + float(hash(rock.id * 7 + index) % 30) / 10.0) * size
+		outline.append(center + Vector2.from_angle(TAU * index / 7.0) * reach)
+	draw_colored_polygon(outline, STONE.darkened(0.2 + shade))
+	draw_circle(center - Vector2(2, 3) * size, 4.5 * size, STONE.lightened(0.1))
+	if rock.yields == Item.Kind.ORE:
+		for spot: Vector2 in [Vector2(-4, 3), Vector2(3, -3), Vector2(5, 4)]:
+			draw_circle(center + spot * size, 2.4, ORE)
+
+
 func _draw_field(field: Field) -> void:
 	for plot: CropPlot in field.plots:
 		var corner: Vector2 = Vector2(plot.cell) * CELL_SIZE
@@ -221,23 +246,31 @@ func _draw_grave(grave: Grave) -> void:
 
 
 func _draw_loose_items() -> void:
-	var stored_logs: int = 0
+	var stored: Dictionary[Item.Kind, int] = {}
 	var piles: Dictionary[Vector2i, int] = {}
+	var store: Rect2 = Rect2(_sim.storehouse.get_rect())
+	var yard: Vector2 = store.end * CELL_SIZE + Vector2(14, -6)
 	for item: Item in _sim.items:
 		if item.place == Item.Place.STORED:
-			stored_logs += 1
+			var place: int = stored.get(item.kind, 0)
+			stored[item.kind] = place + 1
+			_draw_stored_item(item, place, yard)
 		elif item.place == Item.Place.GROUND:
 			var index: int = piles.get(item.cell, 0)
 			piles[item.cell] = index + 1
 			_draw_item(item, get_cell_center(Vector2(item.cell)) + Vector2(0, index * 5 - 5))
-	# The stock is stacked beside the storehouse: logs on the right, food on the left.
-	var store: Rect2 = Rect2(_sim.storehouse.get_rect())
-	var logs: Vector2 = store.end * CELL_SIZE + Vector2(14, -6)
-	for index: int in mini(stored_logs, 24):
-		_draw_log(logs + Vector2(index / 8 * 18, -(index % 8) * 5))
 	var food: Vector2 = Vector2(store.position.x, store.end.y) * CELL_SIZE + Vector2(-6, -5)
 	for index: int in mini(_sim.larder.size(), 120):
 		_draw_item(_sim.larder[index], food + Vector2(-(index / 9) * 5, -(index % 9) * 5))
+
+
+## The stock is stacked in the yard: logs, then stone, ore and tools in columns.
+func _draw_stored_item(item: Item, place: int, yard: Vector2) -> void:
+	var columns: Dictionary[Item.Kind, float] = {
+		Item.Kind.LOG: 0.0, Item.Kind.STONE: 17.0, Item.Kind.ORE: 25.0, Item.Kind.TOOL: 34.0,
+	}
+	if place < 9:
+		_draw_item(item, yard + Vector2(columns[item.kind], -place * 5))
 
 
 func _draw_item(item: Item, center: Vector2) -> void:
@@ -248,6 +281,13 @@ func _draw_item(item: Item, center: Vector2) -> void:
 			draw_circle(center, 2.4, RIPE_BERRY)
 		Item.Kind.GRAIN:
 			draw_circle(center, 2.4, RIPE_GRAIN)
+		Item.Kind.STONE:
+			draw_rect(Rect2(center - Vector2(3, 2.5), Vector2(6, 5)), STONE.darkened(0.15))
+		Item.Kind.ORE:
+			draw_circle(center, 3.0, ORE)
+		Item.Kind.TOOL:
+			draw_line(center - Vector2(3, 0), center + Vector2(3, 0), WOOD, 1.5)
+			draw_rect(Rect2(center + Vector2(1, -2.5), Vector2(3, 5)), IRON)
 
 
 func _draw_log(center: Vector2) -> void:
@@ -265,6 +305,7 @@ func _draw_building(building: Building) -> void:
 	if building.is_complete():
 		_draw_roof(rect, building.definition.roof_color)
 		_draw_holes(rect, building)
+		_draw_smoke(rect, building)
 		draw_rect(Rect2(rect.get_center().x - 1.0, rect.end.y - 3.0, 10.0, 5.0), WOOD.darkened(0.3))
 		return
 	if building.is_ruin:
@@ -277,15 +318,19 @@ func _draw_building(building: Building) -> void:
 			var post: Vector2 = rect.position + rect.size * corner
 			draw_rect(Rect2(post - Vector2(4, 4), Vector2(8, 8)), WOOD)
 		draw_rect(rect, WOOD, false, 3.0)
-	for index: int in building.logs.size() - _count_used_logs(building):
-		_draw_log(rect.position + Vector2(14, 10 + index * 6))
+	var delivered: Dictionary[Item.Kind, int] = {}
+	for item: Item in building.materials:
+		var place: int = delivered.get(item.kind, 0)
+		delivered[item.kind] = place + 1
+		# What the finished stages used up is already part of the building.
+		var waiting: int = place - building.definition.get_needed_through_stage(
+				item.kind, building.stage - 1)
+		if waiting >= 0:
+			var side: float = 14.0 if item.kind == Item.Kind.LOG else 34.0
+			_draw_item(item, rect.position + Vector2(side, 10 + waiting * 6))
 	var bar: Rect2 = Rect2(rect.position - Vector2(0, 9), Vector2(rect.size.x, 4))
 	draw_rect(bar, SHADOW)
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * building.get_stage_progress(), 4)), HIGHLIGHT)
-
-
-func _count_used_logs(building: Building) -> int:
-	return building.definition.get_logs_through_stage(building.stage - 1)
 
 
 func _draw_roof(rect: Rect2, color: Color) -> void:
@@ -303,6 +348,16 @@ func _draw_holes(rect: Rect2, building: Building) -> void:
 				float(hash(building.id * 31 + index) % 80 + 10) / 100.0,
 				float(hash(building.id * 57 + index) % 70 + 10) / 100.0)
 		draw_rect(Rect2(rect.position + rect.size * spot, Vector2(6, 5)), SOIL.darkened(0.55))
+
+
+## Smoke rises from a smithy while someone is forging.
+func _draw_smoke(rect: Rect2, building: Building) -> void:
+	if building.definition != VillageCouncil.SMITHY or building.workbench.is_free():
+		return
+	for index: int in 4:
+		var rise: float = fmod((_sim.tick + _tick_fraction) / 14.0 + index / 4.0, 1.0)
+		var puff: Vector2 = rect.position + Vector2(10.0 + sin(rise * 5.0) * 3.0, 6.0 - rise * 26.0)
+		draw_circle(puff, 3.0 + rise * 4.0, Color(0.85, 0.85, 0.85, 0.6 * (1.0 - rise)))
 
 
 func _draw_rubble(rect: Rect2, seed_number: int) -> void:
@@ -327,20 +382,20 @@ func _draw_villager(villager: Villager) -> void:
 	if villager.is_starving():
 		draw_arc(point, 9.0 * size, 0.0, TAU, 20, Color.CRIMSON, 1.5)
 	for index: int in villager.carried.size():
-		var is_log: bool = not villager.carried[index].is_food()
-		var place: Vector2 = Vector2(0, 2 + index * 4) if is_log else (
+		var is_heavy: bool = not villager.carried[index].is_food()
+		var place: Vector2 = Vector2(0, 2 + index * 4) if is_heavy else (
 				Vector2(index % 3 * 4 - 4, 2 + index / 3 * 4))
 		_draw_item(villager.carried[index], point + place)
 	if not villager.is_moving() and villager.task != null and villager.task.is_working():
-		_draw_tool(point)
+		_draw_tool(point, villager.tool_life > 0.0)
 
 
 ## A tool that swings with simulation time, so it freezes when the game is paused.
-func _draw_tool(point: Vector2) -> void:
+func _draw_tool(point: Vector2, has_tool: bool) -> void:
 	var angle: float = sin((_sim.tick + _tick_fraction) * 0.9) * 0.8 - 0.6
 	var tip: Vector2 = point + Vector2.from_angle(angle) * 13.0
 	draw_line(point + Vector2(3, 0), tip, WOOD.darkened(0.3), 2.0)
-	draw_circle(tip, 2.5, Color.LIGHT_SLATE_GRAY)
+	draw_circle(tip, 3.5 if has_tool else 2.0, IRON if has_tool else STONE)
 
 
 func _draw_selection() -> void:
@@ -355,7 +410,7 @@ func _draw_selection() -> void:
 		var field: Field = selected
 		var land: Rect2 = Rect2(field.get_rect())
 		draw_rect(Rect2(land.position * CELL_SIZE, land.size * CELL_SIZE).grow(2.0), HIGHLIGHT, false, 2.0)
-	elif selected is ForestTree or selected is BerryBush or selected is Grave:
+	elif selected is ForestTree or selected is BerryBush or selected is Rock or selected is Grave:
 		var cell: Vector2i = selected.get(&"cell")
 		draw_arc(get_cell_center(Vector2(cell)), 14.0, 0.0, TAU, 32, HIGHLIGHT, 2.0)
 

@@ -2,6 +2,7 @@ class_name Building
 extends RefCounted
 ## A building on the map: under construction, in use or in ruins.
 
+const MATERIALS: Array[Item.Kind] = [Item.Kind.LOG, Item.Kind.STONE]
 ## A building left alone falls apart in about this many ticks.
 const TICKS_TO_COLLAPSE: float = Calendar.TICKS_PER_YEAR * 4.0
 ## Builders start to repair below this condition.
@@ -20,11 +21,13 @@ var condition: float = 1.0
 ## How fast this particular building wears compared with the average.
 var wear_rate: float = 1.0
 var is_ruin: bool = false
-## Set while a builder is on the way to repair it.
+## Claimed while a builder is on the way to repair it.
 var repair: Claimable = Claimable.new()
-var logs: Array[Item] = []
-## Logs a villager has already promised to bring.
-var logs_on_the_way: int = 0
+## Claimed while someone works inside.
+var workbench: Claimable = Claimable.new()
+var materials: Array[Item] = []
+## Pieces that villagers have already promised to bring.
+var on_the_way: Dictionary[Item.Kind, int] = {}
 
 
 func _init(building_id: int, recipe: BuildingDefinition, at_origin: Vector2i) -> void:
@@ -46,22 +49,36 @@ func get_door_cell() -> Vector2i:
 	return origin + Vector2i(definition.size.x / 2, definition.size.y)
 
 
-## Logs still missing before the current stage can start.
-func get_missing_logs() -> int:
-	if is_complete() or is_ruin:
-		return 0
-	return definition.get_logs_through_stage(stage) - logs.size()
+func count_materials(kind: Item.Kind) -> int:
+	var count: int = 0
+	for item: Item in materials:
+		count += 1 if item.kind == kind else 0
+	return count
 
 
-## Logs still missing before the whole building is done.
-func get_remaining_logs() -> int:
+## Pieces still missing before the current stage can start.
+func get_missing(kind: Item.Kind) -> int:
 	if is_complete() or is_ruin:
 		return 0
-	return definition.get_total_logs() - logs.size()
+	return definition.get_needed_through_stage(kind, stage) - count_materials(kind)
+
+
+## Pieces still missing before the whole building is done.
+func get_remaining(kind: Item.Kind) -> int:
+	if is_complete() or is_ruin:
+		return 0
+	return definition.get_total(kind) - count_materials(kind)
+
+
+func has_materials() -> bool:
+	for kind: Item.Kind in MATERIALS:
+		if get_missing(kind) > 0:
+			return false
+	return true
 
 
 func can_be_worked_on() -> bool:
-	return not is_complete() and not is_ruin and get_missing_logs() <= 0
+	return not is_complete() and not is_ruin and has_materials()
 
 
 func needs_repair() -> bool:
@@ -95,11 +112,20 @@ func mend() -> void:
 	condition = minf(condition + REPAIR_GAIN, 1.0)
 
 
-## Everything above the foundation is lost. Returns the logs that rot away.
+## Everything above the foundation is lost. Returns what is lost with it.
 func collapse() -> Array[Item]:
-	var kept: int = definition.get_logs_through_stage(0)
-	var lost: Array[Item] = logs.slice(kept)
-	logs = logs.slice(0, kept)
+	var kept: Array[Item] = []
+	var lost: Array[Item] = []
+	var room: Dictionary[Item.Kind, int] = {}
+	for kind: Item.Kind in MATERIALS:
+		room[kind] = definition.get_needed_through_stage(kind, 0)
+	for item: Item in materials:
+		if room[item.kind] > 0:
+			room[item.kind] -= 1
+			kept.append(item)
+		else:
+			lost.append(item)
+	materials = kept
 	is_ruin = true
 	stage = 1
 	work_done = 0.0

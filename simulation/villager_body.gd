@@ -28,7 +28,7 @@ static func act(sim: Simulation, villager: Villager) -> void:
 			FoodWork.weed(sim, villager)
 		VillagerTask.Kind.HARVEST:
 			FoodWork.harvest(sim, villager)
-		VillagerTask.Kind.STORE_FOOD, VillagerTask.Kind.STORE_LOGS:
+		VillagerTask.Kind.STORE_FOOD, VillagerTask.Kind.STORE_GOODS:
 			store_items(sim, villager)
 		VillagerTask.Kind.FELL_TREE:
 			WoodWork.fell_tree(sim, villager)
@@ -40,6 +40,12 @@ static func act(sim: Simulation, villager: Villager) -> void:
 			WoodWork.build(sim, villager)
 		VillagerTask.Kind.REPAIR:
 			WoodWork.repair(sim, villager)
+		VillagerTask.Kind.TAKE_TOOL:
+			CraftWork.take_tool(sim, villager)
+		VillagerTask.Kind.MINE:
+			CraftWork.mine(sim, villager)
+		VillagerTask.Kind.FORGE:
+			CraftWork.forge(sim, villager)
 
 
 ## Moves the task on a step and starts walking. With stop_beside, they halt one
@@ -58,15 +64,17 @@ static func go_to(
 	villager.destination = villager.path.back() if villager.is_moving() else villager.cell
 
 
-## How much one tick of this person's work is worth. Skill and health both count.
-static func get_effort(sim: Simulation, villager: Villager) -> float:
+## Spends one tick of work and returns what it is worth. Skill, tools and health count.
+static func spend_effort(sim: Simulation, villager: Villager) -> float:
 	var effort: float = villager.get_efficiency(villager.task.trade, sim.tick)
+	if villager.task.trade == villager.job:
+		villager.tool_life = maxf(villager.tool_life - 1.0, 0.0)
 	return effort * 0.5 if villager.health < 0.5 else effort
 
 
 ## Adds a tick of work. Returns true when it is done.
 static func work(sim: Simulation, villager: Villager, ticks_needed: int) -> bool:
-	villager.task.ticks_worked += get_effort(sim, villager)
+	villager.task.ticks_worked += spend_effort(sim, villager)
 	return villager.task.ticks_worked >= ticks_needed
 
 
@@ -108,7 +116,7 @@ static func finish(villager: Villager) -> void:
 static func abandon(villager: Villager) -> void:
 	if villager.task != null:
 		if villager.task.kind == VillagerTask.Kind.SUPPLY_SITE:
-			villager.task.building.logs_on_the_way -= villager.task.claims.size()
+			villager.task.building.on_the_way[villager.task.cargo] -= villager.task.claims.size()
 		finish(villager)
 	for item: Item in villager.carried:
 		item.place = Item.Place.GROUND
@@ -132,7 +140,8 @@ static func _start(villager: Villager, task: VillagerTask) -> void:
 	for claim: Claimable in task.claims:
 		claim.claimed_by = villager.id
 	if task.kind == VillagerTask.Kind.SUPPLY_SITE:
-		task.building.logs_on_the_way += task.claims.size()
+		var promised: int = task.building.on_the_way.get(task.cargo, 0)
+		task.building.on_the_way[task.cargo] = promised + task.claims.size()
 
 
 static func _walk(sim: Simulation, villager: Villager) -> void:

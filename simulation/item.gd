@@ -1,10 +1,18 @@
 class_name Item
 extends Claimable
-## One physical thing that can be carried: a log or a meal's worth of food.
+## One physical thing that can be carried, such as a log, a stone or a meal.
 
-enum Kind { LOG, BERRIES, GRAIN }
+enum Kind { LOG, BERRIES, GRAIN, STONE, ORE, TOOL }
 enum Place { GROUND, CARRIED, STORED, IN_BUILDING }
 
+const KIND_NAMES: Dictionary[Kind, String] = {
+	Kind.LOG: "logs",
+	Kind.BERRIES: "berries",
+	Kind.GRAIN: "grain",
+	Kind.STONE: "stone",
+	Kind.ORE: "ore",
+	Kind.TOOL: "tools",
+}
 ## How many seasons food keeps before it spoils.
 const SHELF_LIFE: Dictionary[Kind, int] = {
 	Kind.BERRIES: 3,
@@ -12,7 +20,7 @@ const SHELF_LIFE: Dictionary[Kind, int] = {
 }
 
 var kind: Kind
-## Id of the tree, bush or crop plot it came from.
+## Id of the tree, bush, crop plot, rock or smithy it came from.
 var source_id: int
 var cell: Vector2i
 var place: Place = Place.GROUND
@@ -27,8 +35,10 @@ func _init(item_kind: Kind, source: int, at_cell: Vector2i, tick: int) -> void:
 
 
 func is_food() -> bool:
-	return kind != Kind.LOG
+	return kind == Kind.BERRIES or kind == Kind.GRAIN
 
 
-func is_spoiled(tick: int) -> bool:
-	return is_food() and tick - created_tick > SHELF_LIFE[kind] * Calendar.TICKS_PER_SEASON
+## A granary keeps food good for longer than the usual shelf life.
+func is_spoiled(tick: int, keeping: float) -> bool:
+	return (is_food()
+			and tick - created_tick > SHELF_LIFE[kind] * keeping * Calendar.TICKS_PER_SEASON)

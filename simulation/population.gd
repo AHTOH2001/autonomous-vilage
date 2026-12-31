@@ -35,6 +35,30 @@ static func create_settlers(sim: Simulation, amount: int) -> void:
 		settler.helpfulness = _pick_helpfulness(sim)
 		settler.hunger = sim.rng.randf() * 0.4
 		sim.villagers.append(settler)
+	_bring_family(sim)
+
+
+## The first two settlers arrive as a couple with half-grown children, so the
+## village sees a new generation take up work within a few years.
+static func _bring_family(sim: Simulation) -> void:
+	var father: Villager = sim.villagers[0]
+	var mother: Villager = sim.villagers[1]
+	if father.sex == Villager.Sex.FEMALE:
+		mother = sim.villagers[0]
+		father = sim.villagers[1]
+	father.partner = mother
+	mother.partner = father
+	for parent: Villager in [father, mother]:
+		parent.birth_tick = -roundi(sim.rng.randf_range(30.0, 34.0) * Calendar.TICKS_PER_YEAR)
+	for age: float in [sim.rng.randf_range(10.5, 12.5), sim.rng.randf_range(8.0, 10.0)]:
+		var sex: Villager.Sex = sim.rng.randi_range(0, 1) as Villager.Sex
+		var child: Villager = Villager.new(sim.take_id(), pick_name(sim, sex), sex,
+				-roundi(age * Calendar.TICKS_PER_YEAR), mother.cell)
+		child.parents = [mother, father]
+		child.toughness = _pick_toughness(sim)
+		child.helpfulness = _pick_helpfulness(sim)
+		child.hunger = sim.rng.randf() * 0.4
+		sim.villagers.append(child)
 
 
 static func update_season(sim: Simulation) -> void:

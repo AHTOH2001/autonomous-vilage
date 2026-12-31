@@ -33,12 +33,14 @@ func show_seed(run_seed: int) -> void:
 
 
 func update_from(sim: Simulation, selected: RefCounted) -> void:
-	_status.text = "%s (%s)    People %d    Meals %d    Logs %d" % [
+	_status.text = "%s (%s)    People %d    Meals %d    Logs %d    Stone %d    Tools %d" % [
 		Calendar.describe(sim.tick),
 		sim.weather.to_lower(),
 		sim.villagers.size(),
 		sim.larder.size(),
-		sim.count_logs(Item.Place.STORED),
+		sim.count_placed(Item.Kind.LOG, Item.Place.STORED),
+		sim.count_placed(Item.Kind.STONE, Item.Place.STORED),
+		sim.count_placed(Item.Kind.TOOL, Item.Place.STORED),
 	]
 	var description: String = InspectorText.describe(sim, selected)
 	if _inspector.text != description:
