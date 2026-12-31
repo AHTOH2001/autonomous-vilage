@@ -5,7 +5,7 @@ extends CanvasLayer
 signal speed_chosen(index: int)
 signal new_run_requested(seed_text: String)
 
-const HISTORY_LINES: int = 6
+const HISTORY_LINES: int = 7
 
 @onready var _status: Label = %Status
 @onready var _seed_edit: LineEdit = %SeedEdit
@@ -13,7 +13,7 @@ const HISTORY_LINES: int = 6
 @onready var _random_button: Button = %RandomButton
 @onready var _inspector: RichTextLabel = %Inspector
 @onready var _history: Label = %History
-@onready var _speed_buttons: Array[Button] = [%Pause, %Normal, %Fast, %Fastest]
+@onready var _speed_buttons: Array[Button] = [%Pause, %Normal, %Fast, %Fastest, %Lightning]
 
 
 func _ready() -> void:
@@ -33,11 +33,12 @@ func show_seed(run_seed: int) -> void:
 
 
 func update_from(sim: Simulation, selected: RefCounted) -> void:
-	_status.text = "Day %d    People %d    Stored logs %d    Houses %d" % [
-		sim.get_day(),
+	_status.text = "%s (%s)    People %d    Meals %d    Logs %d" % [
+		Calendar.describe(sim.tick),
+		sim.weather.to_lower(),
 		sim.villagers.size(),
-		sim.count_logs(TimberLog.Place.STORED),
-		sim.count_buildings(&"house"),
+		sim.larder.size(),
+		sim.count_logs(Item.Place.STORED),
 	]
 	var description: String = InspectorText.describe(sim, selected)
 	if _inspector.text != description:

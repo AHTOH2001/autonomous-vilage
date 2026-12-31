@@ -13,8 +13,8 @@ the top of the screen. Type a seed there to replay the same map.
 | W A S D, arrow keys, or drag with the right or middle mouse button | Move the camera |
 | Mouse wheel | Zoom |
 | Space | Pause |
-| 1, 2, 3 | Speed |
-| Left click | Inspect a villager, tree or building |
+| 1, 2, 3, 4 | Speed |
+| Left click | Inspect a villager, building, field, bush, tree or grave |
 
 ## How it is organised
 
@@ -35,6 +35,13 @@ always gives the same story, at any speed.
 ```
 godot --headless --path . --import
 godot --headless --path . --script res://tests/run_tests.gd
+```
+
+To see how long villages last, run many of them for 40 years each. The numbers are the
+years, the first seed and the last seed:
+
+```
+godot --headless --path . --script res://tests/survey.gd -- 40 1 5
 ```
 
 ## Branches

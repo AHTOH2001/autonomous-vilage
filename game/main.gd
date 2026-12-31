@@ -1,7 +1,7 @@
 extends Node
 ## Runs the clock and connects the simulation, the view and the panels.
 
-const SPEEDS: Array[float] = [0.0, 1.0, 3.0, 10.0]
+const SPEEDS: Array[float] = [0.0, 1.0, 3.0, 10.0, 30.0]
 ## Caps the work in one frame, so a slow computer slows down instead of freezing.
 const MAX_TICKS_PER_FRAME: int = 20
 
@@ -41,6 +41,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_set_speed(2)
 	elif event.is_action_pressed(&"speed_fastest"):
 		_set_speed(3)
+	elif event.is_action_pressed(&"speed_lightning"):
+		_set_speed(4)
 	elif event.is_action_pressed(&"select"):
 		_world_view.selected = _world_view.find_at(_world_view.get_global_mouse_position())
 

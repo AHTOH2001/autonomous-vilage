@@ -2,25 +2,19 @@ class_name Simulation
 extends RefCounted
 ## The whole world and its clock. It has no graphics: the view only reads from it.
 
-signal event_logged(text: String)
-
 const TICKS_PER_SECOND: int = 10
-const TICKS_PER_DAY: int = 600
 const MAP_SIZE: Vector2i = Vector2i(64, 44)
+const SETTLERS: int = 8
+const STARTING_MEALS: int = 34
 const LOGS_PER_TREE: int = 3
 const PLAN_INTERVAL: int = 20
+const WEAR_INTERVAL: int = 50
 ## Chance each tick that one random tree tries to seed a neighbour.
-const SEEDING_CHANCE: float = 0.02
+const SEEDING_CHANCE: float = 0.012
+## The village tries to store this many meals for each person.
+const MEALS_WANTED_PER_PERSON: float = 9.0
+const CRITICAL_MEALS_PER_PERSON: float = 1.5
 const STOREHOUSE: BuildingDefinition = preload("res://data/buildings/storehouse.tres")
-const STARTING_JOBS: Array[Villager.Job] = [
-	Villager.Job.WOODCUTTER, Villager.Job.WOODCUTTER,
-	Villager.Job.BUILDER, Villager.Job.BUILDER,
-	Villager.Job.CARRIER, Villager.Job.CARRIER,
-]
-const NAMES: Array[String] = [
-	"Ada", "Bram", "Cerys", "Dov", "Edda", "Finn", "Greta", "Hale", "Ines", "Joren",
-	"Kaya", "Leif", "Mira", "Nils", "Oona", "Pavel", "Runa", "Sten", "Tilda", "Vera",
-]
 
 var run_seed: int
 var rng: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -28,14 +22,40 @@ var tick: int = 0
 var grid: WorldGrid
 ## Trees and stumps, by the cell they stand on.
 var trees: Dictionary[Vector2i, ForestTree] = {}
-var logs: Array[TimberLog] = []
+## Stumps that have not been replanted.
+var stumps: Array[ForestTree] = []
+var bushes: Array[BerryBush] = []
+var fields: Array[Field] = []
+## Every log, plus food that is not in the store. Logs built into a house move there.
+var items: Array[Item] = []
+## Food in the storehouse, oldest first.
+var larder: Array[Item] = []
 var buildings: Array[Building] = []
 var villagers: Array[Villager] = []
+var graves: Array[Grave] = []
 var storehouse: Building
 var felled_tree_ids: Dictionary[int, bool] = {}
+## How fast grain grows this year and how much each plot gives.
+var crop_growth: float = 1.0
+var meals_per_plot: int = 3
+## How many people the village thinks one field can feed. It is often wrong.
+var believed_people_per_field: float
+var weather: String = ""
 var village_goal: String = ""
 var village_reason: String = ""
+## After finding no room to build, the village waits before it looks again.
+var next_site_search_tick: int = 0
 var history: Array[String] = []
+var births: int = 0
+## How many adults there are in each trade.
+var workers: Dictionary[Villager.Job, int] = {}
+## Plots sown this year, and how many of those were lost to weeds, neglect or snow.
+var plots_sown: int = 0
+var plots_lost: int = 0
+## Share of the last harvest that was lost.
+var grain_loss: float = 0.0
+var logs_used_up: int = 0
+var deaths: Dictionary[String, int] = {}
 var _next_id: int = 0
 
 
@@ -43,78 +63,96 @@ func _init(seed_number: int) -> void:
 	run_seed = seed_number
 	rng.seed = seed_number
 	var camp: Vector2i = MapGenerator.generate(self, MAP_SIZE)
-	storehouse = Building.new(_take_id(), STOREHOUSE, camp - STOREHOUSE.size / 2)
+	storehouse = Building.new(take_id(), STOREHOUSE, camp - STOREHOUSE.size / 2)
 	storehouse.stage = STOREHOUSE.get_stage_count()
 	buildings.append(storehouse)
 	grid.block(storehouse.get_rect())
-	_add_villagers()
-	_log_event("Six people set up camp.")
+	for index: int in STARTING_MEALS:
+		store_item(_add_item(Item.Kind.GRAIN, -1, storehouse.get_door_cell()))
+	believed_people_per_field = rng.randf_range(6.0, 12.0)
+	Population.create_settlers(self, SETTLERS)
+	log_event("%d people set up camp with food for one season." % SETTLERS)
 
 
 func step() -> void:
-	if tick % PLAN_INTERVAL == 0:
+	if tick % Calendar.TICKS_PER_SEASON == 0:
+		_start_season()
+	if tick % PLAN_INTERVAL == 0 and not is_abandoned():
 		VillagePlanner.update(self)
-	for villager: Villager in villagers:
-		VillagerBody.act(self, villager)
+	for villager: Villager in villagers.duplicate():
+		villager.live(tick)
+		if villager.health <= 0.0:
+			bury(villager, "hunger")
+		else:
+			VillagerBody.act(self, villager)
+	_grow_crops()
+	_wear_down_buildings()
 	_spread_forest()
 	tick += 1
 
 
-func get_day() -> int:
-	return tick / TICKS_PER_DAY + 1
+## True once nobody is left. The world goes on without them.
+func is_abandoned() -> bool:
+	return villagers.is_empty()
+
+
+func take_id() -> int:
+	_next_id += 1
+	return _next_id
+
+
+func log_event(text: String) -> void:
+	history.append("%s: %s" % [Calendar.describe(tick), text])
+
+
+# --- Forest and wood ---
 
 
 func add_tree(cell: Vector2i, planted_tick: int) -> ForestTree:
 	var tree: ForestTree = ForestTree.new(
-			_take_id(), cell, planted_tick, rng.randf_range(0.8, 1.25))
+			take_id(), cell, planted_tick, rng.randf_range(0.8, 1.25))
 	trees[cell] = tree
 	return tree
 
 
 func fell_tree(tree: ForestTree) -> void:
 	tree.felled_tick = tick
+	stumps.append(tree)
 	felled_tree_ids[tree.id] = true
 	for index: int in LOGS_PER_TREE:
-		logs.append(TimberLog.new(_take_id(), tree.id, tree.cell))
+		_add_item(Item.Kind.LOG, tree.id, tree.cell)
 
 
 func replant(stump: ForestTree) -> void:
+	stumps.erase(stump)
 	add_tree(stump.cell, tick).planted_by_villager = true
 
 
-func place_building(definition: BuildingDefinition, origin: Vector2i) -> void:
-	var building: Building = Building.new(_take_id(), definition, origin)
-	buildings.append(building)
-	grid.block(building.get_rect())
-	_log_event("The village marks out a %s." % definition.display_name.to_lower())
+func use_log(item: Item, building: Building) -> void:
+	item.place = Item.Place.IN_BUILDING
+	item.claimed_by = -1
+	building.logs.append(item)
+	items.erase(item)
 
 
-func finish_stage(building: Building) -> void:
-	if building.is_complete():
-		_log_event("The %s is finished." % building.definition.display_name.to_lower())
+## Spends a log on a repair. It does not come back.
+func use_up_log(item: Item) -> void:
+	items.erase(item)
+	logs_used_up += 1
 
 
-## Finished buildings of one kind.
-func count_buildings(definition_id: StringName) -> int:
+## An unclaimed log in the store, or null.
+func find_stored_log() -> Item:
+	for item: Item in items:
+		if item.place == Item.Place.STORED and item.is_free():
+			return item
+	return null
+
+
+func count_logs(place: Item.Place) -> int:
 	var count: int = 0
-	for building: Building in buildings:
-		if building.is_complete() and building.definition.id == definition_id:
-			count += 1
-	return count
-
-
-func count_stumps() -> int:
-	var count: int = 0
-	for tree: ForestTree in trees.values():
-		if tree.felled_tick >= 0:
-			count += 1
-	return count
-
-
-func count_logs(place: TimberLog.Place) -> int:
-	var count: int = 0
-	for timber: TimberLog in logs:
-		if timber.place == place:
+	for item: Item in items:
+		if item.place == place and not item.is_food():
 			count += 1
 	return count
 
@@ -129,16 +167,193 @@ func get_log_demand(reserve: int) -> int:
 
 ## Loose logs plus those from trees that are being felled right now.
 func get_log_supply() -> int:
-	var supply: int = logs.size() - count_logs(TimberLog.Place.IN_BUILDING)
+	var supply: int = 0
+	for item: Item in items:
+		if not item.is_food():
+			supply += 1
 	for villager: Villager in villagers:
 		if villager.task != null and villager.task.kind == VillagerTask.Kind.FELL_TREE:
 			supply += LOGS_PER_TREE
 	return supply
 
 
+# --- Food ---
+
+
+func add_bush(cell: Vector2i) -> void:
+	bushes.append(BerryBush.new(take_id(), cell))
+
+
+func pick_bush(bush: BerryBush) -> Array[Item]:
+	bush.ready_tick = tick + BerryBush.RECOVERY_TICKS
+	return _create_food(Item.Kind.BERRIES, bush.id, bush.cell, BerryBush.MEALS)
+
+
+func lay_field(origin: Vector2i) -> void:
+	var field: Field = Field.new(take_id(), origin)
+	for y: int in Field.SIZE.y:
+		for x: int in Field.SIZE.x:
+			field.plots.append(CropPlot.new(take_id(), origin + Vector2i(x, y)))
+	fields.append(field)
+	log_event("The village clears ground for a field.")
+
+
+## The nearest unclaimed plot at a certain stage, or null.
+func find_plot(from: Vector2i, stage: CropPlot.Stage) -> CropPlot:
+	var nearest: CropPlot = null
+	var nearest_distance: float = INF
+	for field: Field in fields:
+		for plot: CropPlot in field.plots:
+			if plot.stage != stage or not plot.is_free():
+				continue
+			var distance: float = Vector2(from).distance_squared_to(Vector2(plot.cell))
+			if distance < nearest_distance:
+				nearest_distance = distance
+				nearest = plot
+	return nearest
+
+
+## The weediest unclaimed plot, or null. Nearness settles close calls.
+func find_weedy_plot(from: Vector2i) -> CropPlot:
+	var best: CropPlot = null
+	var best_score: float = -INF
+	for field: Field in fields:
+		for plot: CropPlot in field.plots:
+			if not plot.is_weedy() or not plot.is_free():
+				continue
+			var score: float = plot.weeds - Vector2(from).distance_to(Vector2(plot.cell)) * 0.03
+			if score > best_score:
+				best_score = score
+				best = plot
+	return best
+
+
+## True when the village sowed more than its farmers could look after.
+func lost_much_grain() -> bool:
+	return grain_loss > 0.2
+
+
+func cut_plot(plot: CropPlot) -> Array[Item]:
+	plot.clear()
+	return _create_food(Item.Kind.GRAIN, plot.id, plot.cell, meals_per_plot)
+
+
+## Grain can be sown until early summer. Later it would not ripen in time.
+func is_sowing_time() -> bool:
+	var season: Calendar.Season = Calendar.get_season(tick)
+	if season == Calendar.Season.SPRING:
+		return true
+	return season == Calendar.Season.SUMMER and Calendar.get_season_progress(tick) < 0.2
+
+
+## The oldest unclaimed meal in the store, or null.
+func find_stored_meal() -> Item:
+	for item: Item in larder:
+		if item.is_free():
+			return item
+	return null
+
+
+## Puts something a villager carried into the storehouse.
+func store_item(item: Item) -> void:
+	item.place = Item.Place.STORED
+	item.claimed_by = -1
+	if item.is_food():
+		items.erase(item)
+		larder.append(item)
+
+
+func eat(villager: Villager, meal: Item) -> void:
+	villager.eat_meal()
+	if meal.place == Item.Place.STORED:
+		larder.erase(meal)
+	else:
+		items.erase(meal)
+
+
+## From 0 for an empty store to 1 for as much food as the village wants.
+func get_store_fullness() -> float:
+	return larder.size() / maxf(villagers.size() * MEALS_WANTED_PER_PERSON, 1.0)
+
+
+func is_food_critical() -> bool:
+	return larder.size() < villagers.size() * CRITICAL_MEALS_PER_PERSON
+
+
+# --- People and buildings ---
+
+
+func count_workers() -> void:
+	workers.clear()
+	for villager: Villager in villagers:
+		workers[villager.job] = workers.get(villager.job, 0) + 1
+
+
+func is_empty_home(building: Building) -> bool:
+	for villager: Villager in villagers:
+		if villager.home == building:
+			return false
+	return true
+
+
+func get_adults() -> Array[Villager]:
+	return villagers.filter(func(villager: Villager) -> bool: return villager.is_adult(tick))
+
+
+## Removes someone who died and marks a grave. What they carried drops to the ground.
+func bury(villager: Villager, cause: String) -> void:
+	VillagerBody.abandon(villager)
+	villagers.erase(villager)
+	count_workers()
+	if villager.partner != null:
+		villager.partner.partner = null
+	deaths[cause] = deaths.get(cause, 0) + 1
+	graves.append(Grave.new(villager, cause, _find_grave_cell(), tick))
+	log_event("%s dies of %s, aged %d." % [villager.name, cause, villager.get_age(tick)])
+	if is_abandoned():
+		village_goal = "Nobody is left"
+		village_reason = "The last villager died of %s." % cause
+		log_event("The village stands empty.")
+
+
+func has_room(home: Building) -> bool:
+	var residents: int = 0
+	for villager: Villager in villagers:
+		if villager.home == home:
+			residents += 1
+	return residents < home.definition.residents
+
+
+func place_building(definition: BuildingDefinition, origin: Vector2i) -> void:
+	var building: Building = Building.new(take_id(), definition, origin)
+	building.wear_rate = rng.randf_range(0.8, 1.3)
+	buildings.append(building)
+	grid.block(building.get_rect())
+
+
+func finish_stage(building: Building) -> void:
+	if building.is_complete():
+		log_event("The %s is finished." % building.definition.display_name.to_lower())
+
+
+## Finished buildings of one kind.
+func count_buildings(definition_id: StringName) -> int:
+	var count: int = 0
+	for building: Building in buildings:
+		if building.is_complete() and building.definition.id == definition_id:
+			count += 1
+	return count
+
+
 ## A site needs clear ground and a free border, so that no way is ever cut off.
 func is_site_free(rect: Rect2i) -> bool:
 	var border: Rect2i = rect.grow(1)
+	if border.intersects(storehouse.get_rect().grow_individual(3, 0, 2, 0)):
+		# The stock is piled up on both sides of the storehouse.
+		return false
+	for field: Field in fields:
+		if field.get_rect().intersects(border):
+			return false
 	for y: int in range(border.position.y, border.end.y):
 		for x: int in range(border.position.x, border.end.x):
 			var cell: Vector2i = Vector2i(x, y)
@@ -146,8 +361,14 @@ func is_site_free(rect: Rect2i) -> bool:
 				return false
 			if rect.has_point(cell) and trees.has(cell):
 				return false
-	for timber: TimberLog in logs:
-		if timber.place == TimberLog.Place.GROUND and rect.has_point(timber.cell):
+	for bush: BerryBush in bushes:
+		if rect.has_point(bush.cell):
+			return false
+	for grave: Grave in graves:
+		if rect.has_point(grave.cell):
+			return false
+	for item: Item in items:
+		if item.place == Item.Place.GROUND and rect.has_point(item.cell):
 			return false
 	for villager: Villager in villagers:
 		# Nobody may be walled in, including someone about to step onto the site.
@@ -160,24 +381,144 @@ func is_site_free(rect: Rect2i) -> bool:
 
 ## A number that is the same only when two worlds are the same.
 func get_fingerprint() -> int:
-	var parts: Array = [tick, rng.state]
+	var parts: Array = [tick, rng.state, history.size(), graves.size()]
 	for villager: Villager in villagers:
-		parts.append_array([villager.name, villager.cell, villager.carried.size()])
+		parts.append_array([villager.name, villager.cell, villager.hunger, villager.health])
 	for tree: ForestTree in trees.values():
 		parts.append_array([tree.id, tree.cell, tree.planted_tick, tree.felled_tick])
 	for building: Building in buildings:
-		parts.append_array([building.origin, building.stage, building.work_done])
-	for timber: TimberLog in logs:
-		parts.append_array([timber.tree_id, timber.place, timber.cell])
+		parts.append_array([building.origin, building.stage, building.work_done, building.condition])
+	for item: Item in items + larder:
+		parts.append_array([item.kind, item.source_id, item.place, item.cell])
 	return parts.hash()
 
 
-func _add_villagers() -> void:
-	var free_names: Array[String] = NAMES.duplicate()
-	for index: int in STARTING_JOBS.size():
-		var pick: int = rng.randi_range(0, free_names.size() - 1)
-		var cell: Vector2i = storehouse.get_door_cell() + Vector2i(index % 3 - 1, index / 3)
-		villagers.append(Villager.new(index, free_names.pop_at(pick), STARTING_JOBS[index], cell))
+func _start_season() -> void:
+	match Calendar.get_season(tick):
+		Calendar.Season.SPRING:
+			_choose_weather()
+		Calendar.Season.WINTER:
+			for field: Field in fields:
+				for plot: CropPlot in field.plots:
+					if plot.stage != CropPlot.Stage.BARE:
+						plots_lost += 1
+					plot.clear()
+			grain_loss = float(plots_lost) / maxi(plots_sown, 1)
+			if lost_much_grain():
+				log_event("%d of %d sown plots were lost." % [plots_lost, plots_sown])
+			plots_sown = 0
+			plots_lost = 0
+	_spoil_food()
+	if is_abandoned():
+		return
+	if tick > 0:
+		Population.update_season(self)
+	VillagePlanner.plan_season(self)
+
+
+## Each year has its own weather, and the harvest follows from it.
+func _choose_weather() -> void:
+	var rain: float = rng.randfn(0.0, 1.0)
+	if rain < -0.8:
+		weather = "Dry"
+		crop_growth = 0.75
+		meals_per_plot = 1
+	elif rain > 1.2:
+		weather = "Wet and cold"
+		crop_growth = 0.8
+		meals_per_plot = 2
+	elif rain > 0.4:
+		weather = "Mild"
+		crop_growth = 1.15
+		meals_per_plot = 4
+	else:
+		weather = "Ordinary"
+		crop_growth = 1.0
+		meals_per_plot = 3
+
+
+func _grow_crops() -> void:
+	if Calendar.get_season(tick) == Calendar.Season.WINTER:
+		return
+	for field: Field in fields:
+		for plot: CropPlot in field.plots:
+			# Weeds do not spread evenly, so every plot needs care at a different time.
+			var weed_rate: float = 0.7 + plot.id % 7 * 0.1
+			if plot.grow(crop_growth, weed_rate):
+				plots_lost += 1
+
+
+func _wear_down_buildings() -> void:
+	if tick % WEAR_INTERVAL != 0:
+		return
+	for building: Building in buildings:
+		if not building.is_complete():
+			continue
+		var is_neglected: bool = is_abandoned() or (
+				building.definition.residents > 0 and is_empty_home(building))
+		building.wear_down(WEAR_INTERVAL, is_neglected)
+		if building.condition <= 0.0 and building != storehouse:
+			_collapse(building)
+
+
+func _collapse(building: Building) -> void:
+	logs_used_up += building.collapse().size()
+	for villager: Villager in villagers:
+		if villager.home == building:
+			villager.home = null
+	log_event("A neglected %s collapses." % building.definition.display_name.to_lower())
+
+
+func _spoil_food() -> void:
+	var had: int = larder.size()
+	larder = larder.filter(func(item: Item) -> bool:
+			return not item.is_free() or not item.is_spoiled(tick))
+	var spoiled: int = had - larder.size()
+	if spoiled >= 25:
+		log_event("%d meals have spoiled." % spoiled)
+
+
+func _create_food(kind: Item.Kind, source: int, cell: Vector2i, amount: int) -> Array[Item]:
+	var food: Array[Item] = []
+	for index: int in amount:
+		food.append(_add_item(kind, source, cell))
+	return food
+
+
+func _add_item(kind: Item.Kind, source: int, cell: Vector2i) -> Item:
+	var item: Item = Item.new(kind, source, cell, tick)
+	items.append(item)
+	return item
+
+
+## Graves lie in rows a little away from the storehouse.
+func _find_grave_cell() -> Vector2i:
+	var taken: Dictionary[Vector2i, bool] = {}
+	for grave: Grave in graves:
+		taken[grave.cell] = true
+	for bush: BerryBush in bushes:
+		taken[bush.cell] = true
+	var start: Vector2i = graves[0].cell if not graves.is_empty() else (
+			storehouse.get_door_cell() + Vector2i(rng.randi_range(-9, 9), 9))
+	for radius: int in range(0, 20):
+		for y: int in range(-radius, radius + 1):
+			for x: int in range(-radius, radius + 1):
+				var cell: Vector2i = start + Vector2i(x, y)
+				if taken.has(cell) or trees.has(cell) or not grid.is_walkable(cell):
+					continue
+				if not _is_near_construction(cell, 1):
+					return cell
+	return storehouse.get_door_cell()
+
+
+func _is_near_construction(cell: Vector2i, margin: int) -> bool:
+	for building: Building in buildings:
+		if building.get_rect().grow(margin).has_point(cell):
+			return true
+	for field: Field in fields:
+		if field.get_rect().grow(margin).has_point(cell):
+			return true
+	return false
 
 
 func _spread_forest() -> void:
@@ -187,20 +528,12 @@ func _spread_forest() -> void:
 	var cell: Vector2i = parent.cell + Vector2i(rng.randi_range(-2, 2), rng.randi_range(-2, 2))
 	if parent.get_stage(tick) != ForestTree.Stage.MATURE or trees.has(cell):
 		return
-	if not grid.is_walkable(cell):
+	if not grid.is_walkable(cell) or _is_near_construction(cell, 2):
 		return
-	for building: Building in buildings:
-		if building.get_rect().grow(2).has_point(cell):
+	for bush: BerryBush in bushes:
+		if bush.cell == cell:
+			return
+	for grave: Grave in graves:
+		if grave.cell == cell:
 			return
 	add_tree(cell, tick)
-
-
-func _log_event(text: String) -> void:
-	var line: String = "Day %d: %s" % [get_day(), text]
-	history.append(line)
-	event_logged.emit(line)
-
-
-func _take_id() -> int:
-	_next_id += 1
-	return _next_id

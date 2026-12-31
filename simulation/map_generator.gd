@@ -6,6 +6,7 @@ const MAX_ATTEMPTS: int = 50
 const CLEARING_RADIUS: int = 5
 const MIN_LAND_SHARE: float = 0.55
 const WATER_LEVEL: float = -0.28
+const BUSHES: int = 26
 
 
 ## Fills in the simulation's grid and trees, and returns the camp's position.
@@ -19,6 +20,7 @@ static func generate(sim: Simulation, map_size: Vector2i) -> Vector2i:
 			continue
 		sim.grid = grid
 		_plant_forest(sim, camp)
+		_scatter_bushes(sim, camp)
 		return camp
 	push_error("No usable map found for seed %d" % sim.run_seed)
 	sim.grid = WorldGrid.new(map_size)
@@ -68,6 +70,24 @@ static func _plant_forest(sim: Simulation, camp: Vector2i) -> void:
 			if sim.rng.randf() < chance:
 				var age: int = sim.rng.randi_range(0, int(ForestTree.MATURE_AGE * 2.0))
 				sim.add_tree(cell, sim.tick - age)
+
+
+## Berry bushes stand in small groups, so some camps have food close by and others do not.
+static func _scatter_bushes(sim: Simulation, camp: Vector2i) -> void:
+	var taken: Dictionary[Vector2i, bool] = {}
+	for attempt: int in 400:
+		if taken.size() >= BUSHES:
+			return
+		var center: Vector2i = Vector2i(
+				sim.rng.randi_range(0, sim.grid.size.x - 1), sim.rng.randi_range(0, sim.grid.size.y - 1))
+		for index: int in sim.rng.randi_range(2, 6):
+			var cell: Vector2i = center + Vector2i(
+					sim.rng.randi_range(-2, 2), sim.rng.randi_range(-2, 2))
+			if not sim.grid.is_reachable(cell) or sim.trees.has(cell) or taken.has(cell):
+				continue
+			if Vector2(cell).distance_to(Vector2(camp)) >= CLEARING_RADIUS:
+				taken[cell] = true
+				sim.add_bush(cell)
 
 
 static func _create_noise(rng: RandomNumberGenerator, frequency: float) -> FastNoiseLite:
