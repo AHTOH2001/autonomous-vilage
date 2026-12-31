@@ -149,6 +149,12 @@ func is_site_free(rect: Rect2i) -> bool:
 	for timber: TimberLog in logs:
 		if timber.place == TimberLog.Place.GROUND and rect.has_point(timber.cell):
 			return false
+	for villager: Villager in villagers:
+		# Nobody may be walled in, including someone about to step onto the site.
+		if rect.has_point(villager.cell):
+			return false
+		if villager.is_moving() and rect.has_point(villager.path[0]):
+			return false
 	return true
 
 

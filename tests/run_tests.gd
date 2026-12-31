@@ -77,7 +77,7 @@ func _check_world_is_consistent(sim: Simulation) -> void:
 	var carried: int = 0
 	for villager: Villager in sim.villagers:
 		carried += villager.carried.size()
-		_check(sim.grid.is_reachable(villager.cell), "%s stands on dry land" % villager.name)
+		_check(sim.grid.is_walkable(villager.cell), "%s stands on open ground" % villager.name)
 	_check(carried == sim.count_logs(TimberLog.Place.CARRIED), "carried logs are in someone's hands")
 	var built: int = 0
 	for building: Building in sim.buildings:
