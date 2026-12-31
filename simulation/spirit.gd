@@ -79,6 +79,13 @@ func use_power(sim: Simulation, power: PowerDefinition, cell: Vector2i) -> bool:
 	return true
 
 
+func is_raining_on(cell: Vector2i, tick: int) -> bool:
+	for use: PowerUse in get_active(tick):
+		if use.definition.kind == PowerDefinition.Kind.RAIN and use.covers(cell):
+			return true
+	return false
+
+
 ## Rain and drought act on the fields for as long as they last.
 func act_on_fields(sim: Simulation) -> void:
 	var active: Array[PowerUse] = get_active(sim.tick)
@@ -131,14 +138,14 @@ static func _get_extra_meals(sim: Simulation, water: float) -> float:
 
 
 static func _enrich(sim: Simulation, use: PowerUse) -> void:
-	for cell: Vector2i in _get_cells(sim, use):
+	for cell: Vector2i in get_cells(sim, use):
 		if sim.grid.is_reachable(cell):
 			sim.rich_soil[cell] = RICH_HARVESTS
 
 
 static func _seed_forest(sim: Simulation, use: PowerUse) -> void:
 	var free: Array[Vector2i] = []
-	for cell: Vector2i in _get_cells(sim, use):
+	for cell: Vector2i in get_cells(sim, use):
 		if sim.can_tree_grow(cell):
 			free.append(cell)
 	for index: int in mini(FOREST_TREES, free.size()):
@@ -155,11 +162,11 @@ static func _blight(sim: Simulation, use: PowerUse) -> void:
 	for bush: BerryBush in sim.bushes:
 		if use.covers(bush.cell):
 			bush.ready_tick = maxi(bush.ready_tick, sim.tick + BerryBush.RECOVERY_TICKS)
-	for cell: Vector2i in _get_cells(sim, use):
+	for cell: Vector2i in get_cells(sim, use):
 		sim.rich_soil.erase(cell)
 
 
-static func _get_cells(sim: Simulation, use: PowerUse) -> Array[Vector2i]:
+static func get_cells(sim: Simulation, use: PowerUse) -> Array[Vector2i]:
 	var cells: Array[Vector2i] = []
 	var reach: int = ceili(use.definition.radius)
 	for y: int in range(-reach, reach + 1):

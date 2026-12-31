@@ -3,7 +3,7 @@ extends RefCounted
 ## Something a villager could do, how much they want to, and how far along they are.
 
 enum Kind {
-	EAT, FORAGE, HARVEST, WEED, SOW, STORE_FOOD, BUILD, REPAIR, SUPPLY_SITE,
+	FLEE, FIGHT_FIRE, DRIVE_OFF, EAT, CARE, FORAGE, HARVEST, WEED, SOW, STORE_FOOD, BUILD, REPAIR, SUPPLY_SITE,
 	STORE_GOODS, TAKE_TOOL, MINE, FORGE, FELL_TREE, PLANT_TREE, PRAY, REST
 }
 
@@ -15,6 +15,9 @@ var trade: Villager.Job = Villager.Job.CHILD
 var reason: String
 var target_cell: Vector2i
 var building: Building
+var flame: Flame
+var wolf: Wolf
+var patient: Villager
 ## What a carrying task is about.
 var cargo: Item.Kind = Item.Kind.LOG
 ## Everything this task keeps others from using: a tree, a bush, plots or items.
@@ -31,5 +34,10 @@ func _init(task_kind: Kind, task_score: float, task_label: String, why: String) 
 	reason = why
 
 
+## Nobody is called away from these.
+func is_urgent() -> bool:
+	return kind in [Kind.FLEE, Kind.FIGHT_FIRE, Kind.DRIVE_OFF, Kind.EAT]
+
+
 func is_working() -> bool:
-	return ticks_worked > 0.0 and kind != Kind.REST and kind != Kind.PRAY and kind != Kind.EAT
+	return ticks_worked > 0.0 and kind != Kind.REST and kind != Kind.PRAY and kind != Kind.FLEE and kind != Kind.CARE and kind != Kind.EAT

@@ -10,6 +10,10 @@ const REPAIR_TICKS: int = 130
 
 static func fell_tree(sim: Simulation, villager: Villager) -> void:
 	var tree: ForestTree = villager.task.claims[0] as ForestTree
+	if sim.trees.get(tree.cell) != tree or tree.felled_tick >= 0:
+		# Fire or a storm got there first.
+		VillagerBody.abandon(villager)
+		return
 	if villager.task.step == 0:
 		VillagerBody.go_to(sim, villager, tree.cell, true)
 		return
@@ -51,7 +55,7 @@ static func supply_site(sim: Simulation, villager: Villager) -> void:
 static func build(sim: Simulation, villager: Villager) -> void:
 	var building: Building = villager.task.building
 	if villager.task.step == 0:
-		VillagerBody.go_to(sim, villager, _get_work_spot(building, villager.id))
+		VillagerBody.go_to(sim, villager, get_work_spot(building, villager.id))
 	elif not building.can_be_worked_on():
 		VillagerBody.finish(villager)
 	else:
@@ -69,7 +73,7 @@ static func repair(sim: Simulation, villager: Villager) -> void:
 			VillagerBody.go_to(sim, villager, sim.storehouse.get_door_cell())
 		1:
 			VillagerBody.pick_up(villager, villager.task.claims[0] as Item)
-			VillagerBody.go_to(sim, villager, _get_work_spot(building, villager.id))
+			VillagerBody.go_to(sim, villager, get_work_spot(building, villager.id))
 		_:
 			if not building.is_complete():
 				# It collapsed before help arrived.
@@ -81,7 +85,7 @@ static func repair(sim: Simulation, villager: Villager) -> void:
 
 
 ## Builders spread out: each one works at a different corner.
-static func _get_work_spot(building: Building, villager_id: int) -> Vector2i:
+static func get_work_spot(building: Building, villager_id: int) -> Vector2i:
 	var around: Rect2i = building.get_rect().grow(1)
 	var last: Vector2i = around.end - Vector2i.ONE
 	match villager_id % 4:

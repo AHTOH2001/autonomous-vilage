@@ -49,6 +49,7 @@ var moisture: float = 0.0
 var rich_soil: Dictionary[Vector2i, int] = {}
 ## The player's side of the world.
 var spirit: Spirit = Spirit.new()
+var dangers: Dangers = Dangers.new()
 ## How many people the village thinks one field can feed. It is often wrong.
 var believed_people_per_field: float
 var weather: String = ""
@@ -77,7 +78,7 @@ var chose_own_way: int = 0
 var deaths: Dictionary[String, int] = {}
 var _next_id: int = 0
 var _spoiled_this_year: int = 0
-var _starved_this_season: int = 0
+var _untimely_deaths: int = 0
 
 
 func _init(seed_number: int) -> void:
@@ -104,10 +105,11 @@ func step() -> void:
 	for villager: Villager in villagers.duplicate():
 		villager.live(tick)
 		if villager.health <= 0.0:
-			bury(villager, "hunger")
+			bury(villager, villager.last_harm)
 		else:
 			VillagerBody.act(self, villager)
 	spirit.recover()
+	dangers.step(self)
 	_grow_crops()
 	_wear_down_buildings()
 	_spread_forest()
@@ -319,6 +321,48 @@ func find_weedy_plot(from: Vector2i) -> CropPlot:
 	return best
 
 
+func get_plot_at(cell: Vector2i) -> CropPlot:
+	for field: Field in fields:
+		if field.get_rect().has_point(cell):
+			var place: Vector2i = cell - field.get_rect().position
+			return field.plots[place.y * Field.SIZE.x + place.x]
+	return null
+
+
+func is_near_field(cell: Vector2i, margin: int) -> bool:
+	for field: Field in fields:
+		if field.get_rect().grow(margin).has_point(cell):
+			return true
+	return false
+
+
+## How wet the ground is here: the weather, plus rain or drought from the player.
+func get_wetness(cell: Vector2i) -> float:
+	var wetness: float = moisture
+	for use: PowerUse in spirit.get_active(tick):
+		if not use.covers(cell):
+			continue
+		if use.definition.kind == PowerDefinition.Kind.RAIN:
+			wetness += 4.0
+		elif use.definition.kind == PowerDefinition.Kind.DROUGHT:
+			wetness += Spirit.DROUGHT_WATER
+	return wetness
+
+
+## Destroys some stored meals and, with a certain chance, one other thing in the store.
+func lose_stock(meals: int, goods_chance: float) -> void:
+	for index: int in meals:
+		var meal: Item = find_stored_meal()
+		if meal != null:
+			larder.erase(meal)
+	if rng.randf() >= goods_chance:
+		return
+	for item: Item in items:
+		if item.place == Item.Place.STORED and item.is_free():
+			use_up(item)
+			return
+
+
 ## True when the village sowed more than its farmers could look after.
 func lost_much_grain() -> bool:
 	return grain_loss > 0.2
@@ -338,6 +382,13 @@ func cut_plot(plot: CropPlot) -> Array[Item]:
 func get_plot_meals(plot: CropPlot) -> int:
 	return roundi(CropPlot.get_meals(plot.get_average_moisture())) + (
 			RICH_SOIL_MEALS if rich_soil.has(plot.cell) else 0)
+
+
+func count_flood_marks(rect: Rect2i) -> int:
+	var count: int = 0
+	for cell: Vector2i in dangers.flood.marks:
+		count += 1 if rect.has_point(cell) else 0
+	return count
 
 
 func count_rich_soil(rect: Rect2i) -> int:
@@ -417,8 +468,8 @@ func bury(villager: Villager, cause: String) -> void:
 	if villager.partner != null:
 		villager.partner.partner = null
 	deaths[cause] = deaths.get(cause, 0) + 1
-	if cause == "hunger":
-		_starved_this_season += 1
+	if cause != "old age":
+		_untimely_deaths += 1
 	graves.append(Grave.new(villager, cause, _find_grave_cell(), tick))
 	log_event("%s dies of %s, aged %d." % [villager.name, cause, villager.get_age(tick)])
 	if is_abandoned():
@@ -509,7 +560,8 @@ func is_site_free(rect: Rect2i) -> bool:
 
 ## A number that is the same only when two worlds are the same.
 func get_fingerprint() -> int:
-	var parts: Array = [tick, rng.state, history.size(), graves.size(), spirit.strength]
+	var parts: Array = [tick, rng.state, history.size(), graves.size(), spirit.strength,
+			dangers.fire.flames.size(), dangers.flood.level, dangers.wolves.pack.size()]
 	for villager: Villager in villagers:
 		parts.append_array([villager.name, villager.cell, villager.hunger, villager.health,
 			villager.awe, villager.opinion])
@@ -544,14 +596,15 @@ func _start_season() -> void:
 		return
 	if tick > 0:
 		var change: String = character.live_through_season(
-				rng, is_food_critical(), get_store_fullness() > 0.5, _starved_this_season)
-		_starved_this_season = 0
+				rng, is_food_critical(), get_store_fullness() > 0.5, _untimely_deaths)
+		_untimely_deaths = 0
 		if not change.is_empty():
 			log_event(change)
 		Faith.live_through_season(self)
 		Population.update_season(self)
 		if is_abandoned():
 			return
+	dangers.start_season(self)
 	VillagePlanner.plan_season(self)
 
 
@@ -595,16 +648,16 @@ func _wear_down_buildings() -> void:
 				building.definition.residents > 0 and is_empty_home(building))
 		building.wear_down(WEAR_INTERVAL, is_neglected)
 		if building.condition <= 0.0 and building != storehouse:
-			_collapse(building)
+			collapse(building, "A neglected %s collapses." % building.definition.display_name.to_lower())
 
 
-func _collapse(building: Building) -> void:
+func collapse(building: Building, text: String) -> void:
 	for item: Item in building.collapse():
 		used_up[item.kind] = used_up.get(item.kind, 0) + 1
 	for villager: Villager in villagers:
 		if villager.home == building:
 			villager.home = null
-	log_event("A neglected %s collapses." % building.definition.display_name.to_lower())
+	log_event(text)
 
 
 func _spoil_food() -> void:
