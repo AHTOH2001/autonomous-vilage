@@ -6,6 +6,9 @@ const CELL_SIZE: float = 24.0
 const GRASS: Color = Color(0.47, 0.62, 0.36)
 const WATER: Color = Color(0.29, 0.5, 0.64)
 const SHORE: Color = Color(0.74, 0.69, 0.5)
+const SNOW: Color = Color(0.89, 0.92, 0.94)
+const ICE: Color = Color(0.6, 0.74, 0.82)
+const SNOWY_SHORE: Color = Color(0.81, 0.83, 0.82)
 const SHADOW: Color = Color(0.0, 0.0, 0.0, 0.16)
 const LEAVES: Color = Color(0.2, 0.42, 0.24)
 const YOUNG_LEAVES: Color = Color(0.36, 0.58, 0.29)
@@ -15,22 +18,49 @@ const EARTH: Color = Color(0.56, 0.47, 0.34)
 const WALL: Color = Color(0.85, 0.77, 0.62)
 const SKIN: Color = Color(0.94, 0.79, 0.65)
 const HIGHLIGHT: Color = Color(1.0, 0.95, 0.6)
+const RIPE_BERRY: Color = Color(0.78, 0.17, 0.3)
+const BUSH: Color = Color(0.33, 0.47, 0.22)
+const SOIL: Color = Color(0.47, 0.36, 0.25)
+const SPROUT: Color = Color(0.55, 0.7, 0.28)
+const RIPE_GRAIN: Color = Color(0.91, 0.75, 0.3)
+const STONE: Color = Color(0.68, 0.68, 0.66)
 const JOB_COLORS: Dictionary[Villager.Job, Color] = {
+	Villager.Job.CHILD: Color(0.93, 0.9, 0.82),
+	Villager.Job.FORAGER: Color(0.55, 0.3, 0.6),
+	Villager.Job.FARMER: Color(0.36, 0.55, 0.2),
 	Villager.Job.WOODCUTTER: Color(0.72, 0.25, 0.2),
 	Villager.Job.BUILDER: Color(0.9, 0.62, 0.17),
 	Villager.Job.CARRIER: Color(0.24, 0.38, 0.68),
 }
+## How each season tints the land and the leaves.
+const LAND_TINTS: Dictionary[Calendar.Season, Color] = {
+	Calendar.Season.SPRING: Color(0.98, 1.05, 0.95),
+	Calendar.Season.SUMMER: Color(1.0, 1.0, 0.92),
+	Calendar.Season.AUTUMN: Color(1.12, 0.96, 0.78),
+	Calendar.Season.WINTER: Color(1.0, 1.0, 1.0),
+}
+const LEAF_TINTS: Dictionary[Calendar.Season, Color] = {
+	Calendar.Season.SPRING: Color(1.1, 1.15, 1.0),
+	Calendar.Season.SUMMER: Color(1.0, 1.0, 1.0),
+	Calendar.Season.AUTUMN: Color(2.2, 1.0, 0.7),
+	Calendar.Season.WINTER: Color(2.3, 1.45, 2.3),
+}
+## Share of a season over which its colours blend in.
+const TINT_BLEND: float = 0.3
 
 var selected: RefCounted
 var _sim: Simulation
 var _tick_fraction: float = 0.0
 var _land: ImageTexture
+var _snow: ImageTexture
+var _leaf_tint: Color = Color.WHITE
 
 
 func show_simulation(sim: Simulation) -> void:
 	_sim = sim
 	selected = null
-	_land = _paint_land()
+	_land = _paint_land(GRASS, SHORE, WATER)
+	_snow = _paint_land(SNOW, SNOWY_SHORE, ICE)
 	queue_redraw()
 
 
@@ -47,7 +77,7 @@ static func get_cell_center(cell: Vector2) -> Vector2:
 	return (cell + Vector2(0.5, 0.5)) * CELL_SIZE
 
 
-## Returns the villager, building or tree at a point, or null.
+## Returns whatever stands at a point, or null.
 func find_at(point: Vector2) -> RefCounted:
 	var nearest: Villager = null
 	var nearest_distance: float = CELL_SIZE * 0.7
@@ -62,16 +92,35 @@ func find_at(point: Vector2) -> RefCounted:
 	for building: Building in _sim.buildings:
 		if building.get_rect().has_point(cell):
 			return building
+	for bush: BerryBush in _sim.bushes:
+		if bush.cell == cell:
+			return bush
+	for grave: Grave in _sim.graves:
+		if grave.cell == cell:
+			return grave
+	for field: Field in _sim.fields:
+		if field.get_rect().has_point(cell):
+			return field
 	return _sim.trees.get(cell)
 
 
 func _draw() -> void:
 	if _sim == null:
 		return
-	draw_texture_rect(_land, get_world_rect(), false)
+	_leaf_tint = _get_tint(LEAF_TINTS)
+	draw_texture_rect(_land, get_world_rect(), false, _get_tint(LAND_TINTS))
+	var snow_cover: float = _get_snow_cover()
+	if snow_cover > 0.0:
+		draw_texture_rect(_snow, get_world_rect(), false, Color(1.0, 1.0, 1.0, snow_cover))
+	for field: Field in _sim.fields:
+		_draw_field(field)
+	for grave: Grave in _sim.graves:
+		_draw_grave(grave)
+	for bush: BerryBush in _sim.bushes:
+		_draw_bush(bush)
 	for tree: ForestTree in _sim.trees.values():
 		_draw_tree(tree)
-	_draw_loose_logs()
+	_draw_loose_items()
 	for building: Building in _sim.buildings:
 		_draw_building(building)
 	_draw_selection()
@@ -79,17 +128,34 @@ func _draw() -> void:
 		_draw_villager(villager)
 
 
-func _paint_land() -> ImageTexture:
+func _get_tint(tints: Dictionary[Calendar.Season, Color]) -> Color:
+	var season: Calendar.Season = Calendar.get_season(_sim.tick)
+	var previous: Calendar.Season = posmod(season - 1, 4) as Calendar.Season
+	var blend: float = minf(Calendar.get_season_progress(_sim.tick) / TINT_BLEND, 1.0)
+	return tints[previous].lerp(tints[season], blend)
+
+
+func _get_snow_cover() -> float:
+	var blend: float = minf(Calendar.get_season_progress(_sim.tick) / TINT_BLEND, 1.0)
+	match Calendar.get_season(_sim.tick):
+		Calendar.Season.WINTER:
+			return blend
+		Calendar.Season.SPRING:
+			return 1.0 - blend if _sim.tick >= Calendar.TICKS_PER_YEAR else 0.0
+	return 0.0
+
+
+func _paint_land(grass: Color, shore: Color, water: Color) -> ImageTexture:
 	var size: Vector2i = _sim.grid.size
 	var image: Image = Image.create_empty(size.x, size.y, false, Image.FORMAT_RGB8)
 	for y: int in size.y:
 		for x: int in size.x:
 			var cell: Vector2i = Vector2i(x, y)
-			var color: Color = GRASS
+			var color: Color = grass
 			if _sim.grid.is_water(cell):
-				color = WATER
+				color = water
 			elif _touches_water(cell):
-				color = SHORE
+				color = shore
 			# A little variation per cell. It must not use the simulation's generator.
 			var shade: float = float(hash(cell) % 100) / 100.0 * 0.05
 			image.set_pixel(x, y, color.darkened(shade))
@@ -111,30 +177,73 @@ func _draw_tree(tree: ForestTree) -> void:
 			draw_circle(center, 3.5, CUT_WOOD)
 		ForestTree.Stage.SAPLING:
 			draw_line(center + Vector2(0, 4), center - Vector2(0, 3), WOOD, 1.5)
-			draw_circle(center - Vector2(0, 4), 3.0, YOUNG_LEAVES)
+			draw_circle(center - Vector2(0, 4), 3.0, YOUNG_LEAVES * _leaf_tint.lerp(Color.WHITE, 0.45))
 		ForestTree.Stage.YOUNG:
 			draw_circle(center + Vector2(2, 3), 7.0, SHADOW)
-			draw_circle(center, 7.0, YOUNG_LEAVES)
+			draw_circle(center, 7.0, YOUNG_LEAVES * _leaf_tint.lerp(Color.WHITE, 0.45))
 		ForestTree.Stage.MATURE:
 			draw_circle(center + Vector2(3, 4), 11.5, SHADOW)
-			draw_circle(center, 11.5, LEAVES.darkened(float(tree.id % 5) * 0.04))
-			draw_circle(center - Vector2(3, 3), 5.5, LEAVES.lightened(0.12))
+			draw_circle(center, 11.5, LEAVES.darkened(float(tree.id % 5) * 0.04) * _leaf_tint)
+			draw_circle(center - Vector2(3, 3), 5.5, LEAVES.lightened(0.12) * _leaf_tint)
 
 
-func _draw_loose_logs() -> void:
-	var stored: int = 0
+func _draw_bush(bush: BerryBush) -> void:
+	var center: Vector2 = get_cell_center(Vector2(bush.cell))
+	draw_circle(center + Vector2(2, 3), 7.5, SHADOW)
+	draw_circle(center - Vector2(3, 0), 5.5, BUSH * _leaf_tint.lerp(Color.WHITE, 0.6))
+	draw_circle(center + Vector2(3, 1), 5.5, BUSH * _leaf_tint.lerp(Color.WHITE, 0.6))
+	if bush.is_ripe(_sim.tick):
+		for spot: Vector2 in [Vector2(-5, -2), Vector2(-1, 2), Vector2(3, -2), Vector2(6, 2)]:
+			draw_circle(center + spot, 1.8, RIPE_BERRY)
+
+
+func _draw_field(field: Field) -> void:
+	for plot: CropPlot in field.plots:
+		var corner: Vector2 = Vector2(plot.cell) * CELL_SIZE
+		draw_rect(Rect2(corner, Vector2(CELL_SIZE, CELL_SIZE)).grow(-0.5), SOIL)
+		if plot.stage == CropPlot.Stage.BARE:
+			continue
+		var color: Color = SPROUT.lerp(RIPE_GRAIN, smoothstep(0.6, 1.0, plot.growth))
+		var height: float = lerpf(3.0, 15.0, plot.growth)
+		for index: int in 4:
+			var root: Vector2 = corner + Vector2(4.5 + index * 5.0, 20.0)
+			draw_line(root, root - Vector2(0, height), color, 2.5)
+
+
+func _draw_grave(grave: Grave) -> void:
+	var center: Vector2 = get_cell_center(Vector2(grave.cell))
+	draw_rect(Rect2(center - Vector2(4, 2), Vector2(8, 9)), SOIL)
+	draw_rect(Rect2(center - Vector2(4, 7), Vector2(8, 8)), STONE)
+
+
+func _draw_loose_items() -> void:
+	var stored_logs: int = 0
 	var piles: Dictionary[Vector2i, int] = {}
-	for timber: TimberLog in _sim.logs:
-		if timber.place == TimberLog.Place.STORED:
-			stored += 1
-		elif timber.place == TimberLog.Place.GROUND:
-			var index: int = piles.get(timber.cell, 0)
-			piles[timber.cell] = index + 1
-			_draw_log(get_cell_center(Vector2(timber.cell)) + Vector2(0, index * 5 - 5))
-	# Stored logs are stacked beside the storehouse, so its stock is visible.
-	var stack: Vector2 = Vector2(_sim.storehouse.get_rect().end) * CELL_SIZE + Vector2(14, -6)
-	for index: int in mini(stored, 40):
-		_draw_log(stack + Vector2(index / 8 * 18, -(index % 8) * 5))
+	for item: Item in _sim.items:
+		if item.place == Item.Place.STORED:
+			stored_logs += 1
+		elif item.place == Item.Place.GROUND:
+			var index: int = piles.get(item.cell, 0)
+			piles[item.cell] = index + 1
+			_draw_item(item, get_cell_center(Vector2(item.cell)) + Vector2(0, index * 5 - 5))
+	# The stock is stacked beside the storehouse: logs on the right, food on the left.
+	var store: Rect2 = Rect2(_sim.storehouse.get_rect())
+	var logs: Vector2 = store.end * CELL_SIZE + Vector2(14, -6)
+	for index: int in mini(stored_logs, 24):
+		_draw_log(logs + Vector2(index / 8 * 18, -(index % 8) * 5))
+	var food: Vector2 = Vector2(store.position.x, store.end.y) * CELL_SIZE + Vector2(-6, -5)
+	for index: int in mini(_sim.larder.size(), 120):
+		_draw_item(_sim.larder[index], food + Vector2(-(index / 9) * 5, -(index % 9) * 5))
+
+
+func _draw_item(item: Item, center: Vector2) -> void:
+	match item.kind:
+		Item.Kind.LOG:
+			_draw_log(center)
+		Item.Kind.BERRIES:
+			draw_circle(center, 2.4, RIPE_BERRY)
+		Item.Kind.GRAIN:
+			draw_circle(center, 2.4, RIPE_GRAIN)
 
 
 func _draw_log(center: Vector2) -> void:
@@ -180,17 +289,22 @@ func _draw_roof(rect: Rect2, color: Color) -> void:
 
 func _draw_villager(villager: Villager) -> void:
 	var point: Vector2 = _get_villager_point(villager)
-	draw_circle(point + Vector2(1.5, 3), 6.0, SHADOW)
-	draw_circle(point, 6.0, JOB_COLORS[villager.job])
-	draw_circle(point - Vector2(0, 4), 3.8, SKIN)
+	# Children grow into their adult size.
+	var years: float = float(_sim.tick - villager.birth_tick) / Calendar.TICKS_PER_YEAR
+	var size: float = lerpf(0.5, 1.0, clampf(years / Villager.ADULT_AGE, 0.0, 1.0))
+	draw_circle(point + Vector2(1.5, 3) * size, 6.0 * size, SHADOW)
+	draw_circle(point, 6.0 * size, JOB_COLORS[villager.job])
+	# The face turns grey as their health fails.
+	draw_circle(point - Vector2(0, 4) * size, 3.8 * size, Color.DIM_GRAY.lerp(SKIN, villager.health))
+	if villager.is_starving():
+		draw_arc(point, 9.0 * size, 0.0, TAU, 20, Color.CRIMSON, 1.5)
 	for index: int in villager.carried.size():
-		_draw_log(point + Vector2(0, 2 + index * 4))
-	if not villager.is_moving() and villager.task != null and villager.task.ticks_worked > 0:
-		if villager.task.kind != VillagerTask.Kind.REST:
-			_draw_tool(point)
-	elif not villager.is_moving() and villager.task != null:
-		if villager.task.kind == VillagerTask.Kind.BUILD and villager.task.step > 0:
-			_draw_tool(point)
+		var is_log: bool = not villager.carried[index].is_food()
+		var place: Vector2 = Vector2(0, 2 + index * 4) if is_log else (
+				Vector2(index % 3 * 4 - 4, 2 + index / 3 * 4))
+		_draw_item(villager.carried[index], point + place)
+	if not villager.is_moving() and villager.task != null and villager.task.is_working():
+		_draw_tool(point)
 
 
 ## A tool that swings with simulation time, so it freezes when the game is paused.
@@ -209,9 +323,13 @@ func _draw_selection() -> void:
 		var building: Building = selected
 		var rect: Rect2 = Rect2(building.get_rect())
 		draw_rect(Rect2(rect.position * CELL_SIZE, rect.size * CELL_SIZE).grow(3.0), HIGHLIGHT, false, 2.0)
-	elif selected is ForestTree:
-		var tree: ForestTree = selected
-		draw_arc(get_cell_center(Vector2(tree.cell)), 14.0, 0.0, TAU, 32, HIGHLIGHT, 2.0)
+	elif selected is Field:
+		var field: Field = selected
+		var land: Rect2 = Rect2(field.get_rect())
+		draw_rect(Rect2(land.position * CELL_SIZE, land.size * CELL_SIZE).grow(2.0), HIGHLIGHT, false, 2.0)
+	elif selected is ForestTree or selected is BerryBush or selected is Grave:
+		var cell: Vector2i = selected.get(&"cell")
+		draw_arc(get_cell_center(Vector2(cell)), 14.0, 0.0, TAU, 32, HIGHLIGHT, 2.0)
 
 
 func _get_villager_point(villager: Villager) -> Vector2:

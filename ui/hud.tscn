@@ -62,6 +62,14 @@ toggle_mode = true
 button_group = SubResource("speed")
 text = "10x"
 
+[node name="Lightning" type="Button" parent="Layout/TopBar/Margin/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+toggle_mode = true
+button_group = SubResource("speed")
+text = "30x"
+
 [node name="Status" type="Label" parent="Layout/TopBar/Margin/Row"]
 unique_name_in_owner = true
 layout_mode = 2
